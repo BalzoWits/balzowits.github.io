@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mascherine per lampada</title>
+<meta name="description" content="Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due colori.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='2.5' fill='%23202127'/%3E%3Crect x='3.5' y='3' width='9' height='8' fill='%23ffd98a'/%3E%3Cpath d='M5 9h2V7h2V5h2v4z' fill='%23202127'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="/torna.js" defer></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
+</head>
+<body>
+<main>
+  <section class="stage" aria-label="Schermo">
+    <div class="bar">
+      <h1>Mascherine</h1>
+      <div class="seg" role="radiogroup" aria-label="Vista">
+        <label><input type="radio" name="view" value="2d" checked><span>Disegno</span></label>
+        <label><input type="radio" name="view" value="3d"><span>3D</span></label>
+      </div>
+      <button id="light" type="button" aria-pressed="true">Luce</button>
+      <button id="zoom" type="button" aria-pressed="false">Ingrandisci</button>
+      <div class="shells" role="group" aria-label="Colore della lampada nell'anteprima"></div>
+    </div>
+    <div class="view" id="view">
+      <canvas id="cv" tabindex="0" aria-label="Area di disegno"></canvas>
+      <div id="three" hidden></div>
+      <div id="busy" role="status" hidden>Calcolo il modello…</div>
+      <ul id="warn"></ul>
+    </div>
+    <div class="bar tools" id="tools">
+      <div class="seg" role="radiogroup" aria-label="Strumento">
+        <label title="V"><input type="radio" name="tool" value="move" checked><span>Sposta</span></label>
+        <label title="B"><input type="radio" name="tool" value="pen"><span>Matita</span></label>
+        <label title="E"><input type="radio" name="tool" value="erase"><span>Gomma</span></label>
+        <label title="L"><input type="radio" name="tool" value="line"><span>Linea</span></label>
+        <label title="G"><input type="radio" name="tool" value="fill"><span>Riempi</span></label>
+      </div>
+      <label class="inline" id="brushBox" hidden>Punta <input id="brush" type="range" min="1" max="12" value="1"><output id="brushOut">1</output></label>
+      <span class="grow"></span>
+      <button id="undo" type="button" title="Ctrl+Z">Annulla</button>
+      <button id="redo" type="button" title="Ctrl+Maiusc+Z">Ripeti</button>
+    </div>
+  </section>
+
+  <aside class="panel">
+    <section>
+      <div class="two">
+        <button id="addImg" type="button" class="big">Immagine</button>
+        <button id="addTxt" type="button" class="big">Testo</button>
+      </div>
+      <input id="file" type="file" accept="image/*,.svg" hidden>
+      <p class="hint">Puoi anche trascinare o incollare un'immagine. L'ideale è uno screenshot da 160×144: entra pixel per pixel.</p>
+      <ul id="layers"></ul>
+      <div class="links"><span>Esempi</span><button type="button" data-ex="gatto">Gatto</button><button type="button" data-ex="razzo">Razzo</button><button type="button" data-ex="monti">Monti</button><button type="button" id="clear">Svuota</button></div>
+    </section>
+
+    <section id="props" hidden></section>
+
+    <section>
+      <h2>Schermo</h2>
+      <label>Grana
+        <select id="grid">
+          <option value="160x144">Pixel fini, 160×144</option>
+          <option value="80x72">Pixel grossi, 80×72</option>
+          <option value="640x576">Liscia, per loghi e scritte</option>
+        </select>
+      </label>
+      <label class="chk"><input id="neg" type="checkbox"> Negativo: disegno luminoso su fondo nero</label>
+    </section>
+
+    <section>
+      <h2>Stampa</h2>
+      <div class="seg wide" role="radiogroup" aria-label="Tipo di stampa">
+        <label><input type="radio" name="mode" value="filo" checked><span>A filo</span></label>
+        <label><input type="radio" name="mode" value="rilievo"><span>In rilievo</span></label>
+      </div>
+      <label class="chk" id="downBox"><input id="down" type="checkbox"> Disegno contro il piatto (davanti liscio)</label>
+      <div class="two">
+        <label>Spessore, mm<input id="T" type="number" min="1" max="2.4" step="0.2" value="2"></label>
+        <label>Nero, mm<input id="depth" type="number" min="0.2" max="1.2" step="0.2" value="0.6"></label>
+        <label>Larghezza, mm<input id="pw" type="number" min="78" max="91" step="0.5" value="86"></label>
+        <label>Altezza, mm<input id="ph" type="number" min="71" max="79" step="0.5" value="77"></label>
+      </div>
+      <button id="dlPlate" type="button" class="primary">Scarica lo schermo (.3mf)</button>
+      <div class="links"><span>STL</span><button type="button" id="stlW">Bianco</button><button type="button" id="stlB">Nero</button></div>
+      <p class="hint">Filamento 1 bianco, filamento 2 nero, layer da 0,2 mm, senza supporti.</p>
+    </section>
+
+    <details id="frameBox">
+      <summary>Cornice con la tua scritta</summary>
+      <p class="hint">Stesso profilo e stesse sedi dei magneti (8×2 mm) del modello originale. Serve solo se vuoi cambiarla: gli schermi vanno bene anche con la cornice che hai già.</p>
+      <label>Scritta<input id="ftext" type="text" maxlength="28" placeholder="Vuota = cornice liscia"></label>
+      <div class="two">
+        <label>Carattere<select id="ffont"></select></label>
+        <label>Altezza, mm<input id="fsize" type="number" min="3" max="11" step="0.5" value="7"></label>
+      </div>
+      <button id="dlFrame" type="button" class="primary">Scarica la cornice (.3mf)</button>
+      <p class="hint">Metti una pausa prima del layer a 2,4 mm e inserisci i 4 magneti: quel layer chiude le sedi.</p>
+    </details>
+
+    <section>
+      <h2>Progetto</h2>
+      <div class="two"><button id="save" type="button">Salva file</button><button id="open" type="button">Apri file</button></div>
+      <input id="pfile" type="file" accept=".json" hidden>
+      <p class="hint">Tutto resta nel tuo browser: le immagini non vengono caricate da nessuna parte.</p>
+    </section>
+  </aside>
+</main>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
