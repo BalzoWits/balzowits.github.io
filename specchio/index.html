@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Specchio 3D con scritta</title>
+<meta name="description" content="Scrivi il tuo nome sullo specchio a forma di console portatile e scarica il progetto pronto da stampare in 3D.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1' width='10' height='14' rx='2' fill='%23e8c27a'/%3E%3Crect x='5' y='3' width='6' height='5' fill='%23121214'/%3E%3Ccircle cx='10.3' cy='11.3' r='1.2' fill='%23121214'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="/torna.js" defer></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
+</head>
+<body>
+<header class="top">
+  <div class="brand">Specchio 3D <small>scrivi quello che vuoi sulla mascherina</small></div>
+  <div class="top-right">
+    <div id="status" class="status" role="status">Caricamento…</div>
+    <button id="langBtn" type="button" class="ghost lang"></button>
+  </div>
+</header>
+<main class="layout">
+  <aside class="panel">
+    <section>
+      <h2>Prima parola</h2>
+      <input id="text1" type="text" maxlength="24" aria-label="Prima parola" autocomplete="off" spellcheck="false">
+      <div class="seg" role="radiogroup" aria-label="Stile della prima parola">
+        <label><input type="radio" name="style1" value="0">Inclinato</label><label><input type="radio" name="style1" value="1">Pennarello</label>
+      </div>
+      <label class="chk"><input id="join1" type="checkbox"> Lettere unite in un pezzo solo</label>
+    </section>
+    <section>
+      <h2>Seconda parola</h2>
+      <input id="text2" type="text" maxlength="24" aria-label="Seconda parola" autocomplete="off" spellcheck="false">
+      <div class="seg" role="radiogroup" aria-label="Stile della seconda parola">
+        <label><input type="radio" name="style2" value="0">Inclinato</label><label><input type="radio" name="style2" value="1">Pennarello</label>
+      </div>
+      <label class="chk"><input id="join2" type="checkbox"> Lettere unite in un pezzo solo</label>
+      <p class="hint">Una delle due può restare vuota. Vanno bene lettere, accenti, numeri e . , : ! ? ' - + / &amp; ♥</p>
+    </section>
+    <section>
+      <h2>Misure</h2>
+      <label>Grandezza <output id="sizeOut"></output><input id="size" type="range" min="70" max="200" step="1"></label>
+      <label>Spazio tra le lettere <output id="gapOut"></output><input id="gap" type="range" min="-0.4" max="2" step="0.1"></label>
+      <label class="chk"><input id="twoLines" type="checkbox"> Su due righe</label>
+      <label>Gioco dell'incastro <output id="clearanceOut"></output><input id="clearance" type="range" min="0.05" max="0.4" step="0.01"></label>
+      <p class="hint">0,15 mm è il gioco del modello originale. Aumentalo se le lettere entrano a fatica.</p>
+    </section>
+    <section>
+      <h2>Colori dell'anteprima</h2>
+      <div class="colors">
+        <label>Corpo<input id="cBody" type="color"></label><label>Mascherina<input id="cPlate" type="color"></label>
+        <label>Tasti<input id="cKeys" type="color"></label><label>1ª parola<input id="cW1" type="color"></label>
+        <label>2ª parola<input id="cW2" type="color"></label>
+      </div>
+      <label class="chk"><input id="rainbow" type="checkbox"> Seconda parola multicolore</label>
+      <p class="hint">Servono solo per vedere l'effetto: i filamenti si scelgono in Bambu Studio.</p>
+    </section>
+    <section>
+      <h2>Scarica</h2>
+      <div class="dl">
+        <button id="dl3mf" type="button" class="primary" disabled>Progetto completo (.3mf)</button>
+        <button id="dlPlate" type="button" disabled>Mascherina (.stl)</button>
+        <button id="dlText" type="button" disabled>Lettere (.stl)</button>
+      </div>
+      <p class="hint">Il progetto contiene corpo, tasti, mascherina e lettere su tre piatti, con le impostazioni del modello originale. Serve uno specchio 10 × 10 cm spesso 1 mm.</p>
+    </section>
+  </aside>
+  <div class="stage">
+    <ul id="warnings" class="warnings" aria-live="polite"></ul>
+    <div class="viewer" id="viewer">
+      <div class="seg small views" role="radiogroup" aria-label="Vista">
+        <label><input type="radio" name="view" value="text" checked>Scritta</label><label><input type="radio" name="view" value="all">Tutto</label><label><input type="radio" name="view" value="open">Pezzi</label>
+      </div>
+      <span id="sizeTxt" class="sizetxt"></span>
+    </div>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
