@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tamagotchi Mirror</title>
+<meta name="description" content="Ruota lo specchio in 3D e scegli i colori di scocca, cornice, tasti e parete.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c7 0 12 8 12 16s-5 12-12 12S4 26 4 18 9 2 16 2Z' fill='%232f8fe0'/%3E%3Cpath d='M9 10h14v12H9z' fill='%23c42a80'/%3E%3Cpath d='M11 12h10v8H11z' fill='%23dfe7ec'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script src="/torna.js" defer></script>
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
+</head>
+<body>
+<main id="stage">
+  <canvas id="view" tabindex="0" aria-label="Modello 3D dello specchio. Trascina per ruotare, tocca una parte per sceglierla."></canvas>
+  <p id="status" role="status">Carico il modello 3D…</p>
+  <div class="views" role="group" aria-label="Vista">
+    <button id="v-front">Fronte</button>
+    <button id="v-side">Tre quarti</button>
+    <button id="v-back">Retro</button>
+    <button id="v-explode" aria-pressed="false">Esploso</button>
+  </div>
+</main>
+<aside>
+  <h1>Tamagotchi Mirror</h1>
+  <p class="intro">Tocca una parte sul modello, o sceglila qui, e cambiale colore.</p>
+
+  <div id="parts" role="group" aria-label="Parte da colorare"></div>
+
+  <section aria-labelledby="pal-title">
+    <h2 id="pal-title">Colore</h2>
+    <div id="keys" role="group" aria-label="Quale tasto" hidden></div>
+    <div id="palette"></div>
+    <div class="custom">
+      <label for="picker">Su misura</label>
+      <input type="color" id="picker">
+      <input type="text" id="hex" maxlength="7" spellcheck="false" autocomplete="off" aria-label="Codice esadecimale">
+    </div>
+  </section>
+
+  <section aria-labelledby="combo-title">
+    <h2 id="combo-title">Combinazioni pronte</h2>
+    <div id="combos"></div>
+  </section>
+
+  <div class="actions">
+    <button id="random">A caso</button>
+    <button id="undo" disabled>Annulla</button>
+    <button id="share" class="main">Copia link</button>
+    <button id="save" class="main">Salva immagine</button>
+  </div>
+  <p id="toast" role="status"></p>
+  <p class="credit">Modello 3D di Balzo98, licenza <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.it">CC BY-NC-SA</a>. Progetto amatoriale, non affiliato a Bandai.</p>
+</aside>
+<script type="module" src="app.js"></script>
+</body>
+</html>
