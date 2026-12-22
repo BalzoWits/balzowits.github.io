@@ -78,3 +78,6 @@ body.drop .view { outline: 3px dashed var(--on-shell); outline-offset: -6px; }
   .seg span { padding: 6px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.hint.tight { margin: 0 0 12px; }
+#three { border-radius: 14px; overflow: hidden; background: #d9dade; }
+#three.night { background: #17181d; }

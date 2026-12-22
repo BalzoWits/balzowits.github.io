@@ -20,6 +20,7 @@
         <label><input type="radio" name="view" value="3d"><span>3D</span></label>
       </div>
       <button id="light" type="button" aria-pressed="true">Luce</button>
+      <button id="open3d" type="button" aria-pressed="false" hidden>Smonta</button>
       <button id="zoom" type="button" aria-pressed="false">Ingrandisci</button>
       <div class="shells" role="group" aria-label="Colore della lampada nell'anteprima"></div>
     </div>
@@ -71,34 +72,39 @@
     </section>
 
     <section>
-      <h2>Stampa</h2>
-      <div class="seg wide" role="radiogroup" aria-label="Tipo di stampa">
-        <label><input type="radio" name="mode" value="filo" checked><span>A filo</span></label>
-        <label><input type="radio" name="mode" value="rilievo"><span>In rilievo</span></label>
-      </div>
-      <label class="chk" id="downBox"><input id="down" type="checkbox"> Disegno contro il piatto (davanti liscio)</label>
-      <div class="two">
-        <label>Spessore, mm<input id="T" type="number" min="1" max="2.4" step="0.2" value="2"></label>
-        <label>Nero, mm<input id="depth" type="number" min="0.2" max="1.2" step="0.2" value="0.6"></label>
-        <label>Larghezza, mm<input id="pw" type="number" min="78" max="91" step="0.5" value="86"></label>
-        <label>Altezza, mm<input id="ph" type="number" min="71" max="79" step="0.5" value="77"></label>
-      </div>
-      <button id="dlPlate" type="button" class="primary">Scarica lo schermo (.3mf)</button>
-      <div class="links"><span>STL</span><button type="button" id="stlW">Bianco</button><button type="button" id="stlB">Nero</button></div>
-      <p class="hint">Filamento 1 bianco, filamento 2 nero, layer da 0,2 mm, senza supporti.</p>
-    </section>
-
-    <details id="frameBox">
-      <summary>Cornice con la tua scritta</summary>
-      <p class="hint">Stesso profilo e stesse sedi dei magneti (8×2 mm) del modello originale. Serve solo se vuoi cambiarla: gli schermi vanno bene anche con la cornice che hai già.</p>
-      <label>Scritta<input id="ftext" type="text" maxlength="28" placeholder="Vuota = cornice liscia"></label>
+      <h2>Scritta sulla cornice</h2>
+      <label>Testo<input id="ftext" type="text" maxlength="28" placeholder="Vuoto = cornice liscia"></label>
       <div class="two">
         <label>Carattere<select id="ffont"></select></label>
         <label>Altezza, mm<input id="fsize" type="number" min="3" max="11" step="0.5" value="7"></label>
       </div>
-      <button id="dlFrame" type="button" class="primary">Scarica la cornice (.3mf)</button>
-      <p class="hint">Metti una pausa prima del layer a 2,4 mm e inserisci i 4 magneti: quel layer chiude le sedi.</p>
-    </details>
+    </section>
+
+    <section>
+      <h2>Stampa</h2>
+      <div class="seg wide" role="radiogroup" aria-label="Cosa stampare">
+        <label><input type="radio" name="kind" value="completa" checked><span>Completa</span></label>
+        <label><input type="radio" name="kind" value="schermo"><span>Solo schermo</span></label>
+      </div>
+      <p class="hint tight" id="kindHint"></p>
+      <label class="chk" id="rimBox"><input id="rim" type="checkbox"> Bordo di centraggio sul retro</label>
+      <div class="seg wide" id="modeBox" role="radiogroup" aria-label="Tipo di stampa">
+        <label><input type="radio" name="mode" value="filo" checked><span>Nero a filo</span></label>
+        <label><input type="radio" name="mode" value="rilievo"><span>In rilievo</span></label>
+      </div>
+      <label class="chk" id="downBox"><input id="down" type="checkbox"> Disegno contro il piatto (davanti liscio)</label>
+      <div class="two">
+        <label>Schermo, mm<input id="T" type="number" min="1" max="2.4" step="0.2" value="2"></label>
+        <label>Nero, mm<input id="depth" type="number" min="0.2" max="1.2" step="0.2" value="0.6"></label>
+        <label id="pwBox">Larghezza, mm<input id="pw" type="number" min="78" max="91" step="0.5" value="86"></label>
+        <label id="phBox">Altezza, mm<input id="ph" type="number" min="71" max="79" step="0.5" value="77"></label>
+      </div>
+      <button id="dlPlate" type="button" class="primary">Scarica (.3mf)</button>
+      <div class="links"><span>STL</span><button type="button" id="stlW">Bianco</button><button type="button" id="stlB">Nero</button></div>
+      <div class="links"><button type="button" id="dlFrame">Scarica solo la cornice (.3mf)</button></div>
+      <p class="hint">Filamento 1 bianco, filamento 2 nero, layer da 0,2 mm, senza supporti.</p>
+      <p class="hint" id="magHint">Magneti 8×2 mm: metti una pausa prima del layer a 2,4 mm e inseriscine 4. Quel layer chiude le sedi. Controlla il verso con quelli della lampada.</p>
+    </section>
 
     <section>
       <h2>Progetto</h2>

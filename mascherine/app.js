@@ -8,8 +8,8 @@ const DARK_TEXT = '#1b1b1e';
 
 // ---------- stato
 // livelli: posizione e misure in frazioni dello schermo, così la grana si può cambiare quando si vuole
-const fresh = () => ({ grid: '160x144', neg: false, layers: [], paint: null, mode: 'filo', down: false, T: 2, depth: 0.6, pw: G.PLATE.w, ph: G.PLATE.h, ftext: '', ffont: 'Bebas', fsize: 7 });
-let S = fresh(), sel = -1, tool = 'move', brush = 1, light = true, zoom = false, view = '2d', shell = 'Giallo';
+const fresh = () => ({ grid: '160x144', neg: false, layers: [], paint: null, kind: 'completa', rim: true, mode: 'filo', down: false, T: 2, depth: 0.6, pw: G.PLATE.w, ph: G.PLATE.h, ftext: '', ffont: 'Bebas', fsize: 7 });
+let exploded = false, S = fresh(), sel = -1, tool = 'move', brush = 1, light = true, zoom = false, view = '2d', shell = 'Giallo';
 const imgs = new Map(); // dataURL -> Image
 const dims = () => S.grid.split('x').map(Number);
 const smooth = () => S.grid === '640x576';
@@ -41,7 +41,7 @@ async function fromJSON(txt) {
   if (o.app !== 'mascherine' || !Array.isArray(o.layers)) throw new Error('formato');
   const n = fresh(), num = (v, a, b, d) => (Number.isFinite(+v) ? Math.min(b, Math.max(a, +v)) : d);
   if (['160x144', '80x72', '640x576'].includes(o.grid)) n.grid = o.grid;
-  n.neg = !!o.neg; n.down = !!o.down; n.mode = o.mode === 'rilievo' ? 'rilievo' : 'filo';
+  n.kind = o.kind === 'schermo' ? 'schermo' : 'completa'; n.rim = o.rim !== false; n.neg = !!o.neg; n.down = !!o.down; n.mode = o.mode === 'rilievo' ? 'rilievo' : 'filo';
   for (const id of ['T', 'depth', 'pw', 'ph', 'fsize']) n[id] = num(o[id], +$(id).min, +$(id).max, n[id]);
   n.ftext = String(o.ftext || '').slice(0, 28); if (FONTS[o.ffont]) n.ffont = o.ffont;
   n.paint = dec(o.paint);
@@ -356,17 +356,18 @@ async function example(n) {
 
 // ---------- calcolo 3D e download
 let worker, jobs = new Map(), jid = 0;
-function run(kind, m, opts) {
+function run(kind, m, text, opts) {
   if (!worker) {
     worker = new Worker('./worker.js', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
-  return new Promise((ok, no) => { const id = ++jid; jobs.set(id, { ok, no }); busy(); worker.postMessage({ id, kind, mask: m, opts }); });
+  return new Promise((ok, no) => { const id = ++jid; jobs.set(id, { ok, no }); busy(); worker.postMessage({ id, kind, mask: m, text, opts }); });
 }
 function busy() { $('busy').hidden = !jobs.size; }
-const plateOpts = () => ({ w: S.pw, h: S.ph, T: S.T, depth: Math.min(S.depth, S.T - .4), mode: S.mode, faceDown: S.down && S.mode === 'filo' });
-const plate = (o = {}) => run('plate', mask, { ...plateOpts(), ...o });
+const plateOpts = () => ({ w: S.pw, h: S.ph, T: S.T, depth: Math.min(S.depth, S.T - .4), mode: rimOn() ? 'filo' : S.mode, faceDown: rimOn() || (S.down && S.mode === 'filo'), rim: rimOn() });
+const rimOn = () => S.kind === 'schermo' && S.rim; // il bordo obbliga a stampare col davanti sul piatto: così non servono supporti
+const plate = (o = {}) => run('plate', mask, null, { ...plateOpts(), ...o });
 // scritta della cornice, 10 pixel per mm
 function frameFontPx(k, c = cg) { let px = S.fsize * k * (S.ffont === 'Pacifico' ? 1 : 1.3); c.font = `${px}px "${S.ffont}"`; const w = c.measureText(S.ftext).width, max = G.TEXT_AREA.w * k * .98; return w > max ? px * max / w : px; }
 function frameMask() {
@@ -380,55 +381,116 @@ function save(data, name, type = 'application/octet-stream') { const a = mk('a',
 const guard = (fn) => async () => { try { render(); await fn(); } catch (e) { console.error(e); toast('Il calcolo del modello non è riuscito. Riprova o semplifica il disegno.'); } };
 const SET = { layer_height: '0.2', wall_loops: '2', sparse_infill_density: '100%', enable_support: '0' };
 const empty = () => { if (mask.f.some((v) => v >= 128)) return false; toast('Lo schermo è vuoto: aggiungi un disegno o una scritta.'); return true; };
+const parts = async () => {
+  if (S.kind === 'schermo') { const { white, black } = await plate(); return [['Bianco', white, 1], ['Nero', black, 2]]; }
+  const r = await run('mask', mask, frameMask(), plateOpts()); return [['Cornice', r.body, 2], ['Schermo', r.white, 1], ['Disegno', r.black, 2], ['Scritta', r.text, 1]];
+};
+// unisce i pezzi dello stesso colore in un solo STL
+function join(ms) {
+  const V = [], T = []; let o = 0;
+  for (const m of ms) { for (let i = 0; i < m.vertProperties.length; i += m.numProp) V.push(m.vertProperties[i], m.vertProperties[i + 1], m.vertProperties[i + 2]); for (const t of m.triVerts) T.push(t + o); o = V.length / 3; }
+  return { vertProperties: V, triVerts: T, numProp: 3 };
+}
 $('dlPlate').onclick = guard(async () => {
   if (empty()) return;
-  const { white, black } = await plate(), parts = [{ name: 'Bianco', mesh: white, extruder: 1 }]; if (black) parts.push({ name: 'Nero', mesh: black, extruder: 2 });
-  save(to3MF([{ name: 'Schermo', parts, settings: SET }], { title: 'Schermo per lampada' }), 'schermo.3mf', 'model/3mf');
+  const full = S.kind === 'completa', name = full ? 'Mascherina' : 'Schermo';
+  // completa: 7 layer pieni sotto bastano a rendere pieno lo schermo senza riempire tutta la cornice
+  const settings = full ? { layer_height: '0.2', wall_loops: '2', bottom_shell_layers: '7', top_shell_layers: '5', enable_support: '0' } : SET;
+  const p = (await parts()).filter((q) => q[1]).map(([name, mesh, extruder]) => ({ name, mesh, extruder }));
+  save(to3MF([{ name, parts: p, settings }], { title: `${name} per lampada` }), `${name.toLowerCase()}.3mf`, 'model/3mf');
 });
-$('stlW').onclick = guard(async () => { if (!empty()) save(toSTL((await plate()).white), 'schermo-bianco.stl'); });
-$('stlB').onclick = guard(async () => { if (!empty()) save(toSTL((await plate()).black), 'schermo-nero.stl'); });
+const stl = (e, n) => guard(async () => { if (!empty()) save(toSTL(join((await parts()).filter((q) => q[1] && q[2] === e).map((q) => q[1]))), `${S.kind === 'completa' ? 'mascherina' : 'schermo'}-${n}.stl`); });
+$('stlW').onclick = stl(1, 'bianco'); $('stlB').onclick = stl(2, 'nero');
 $('dlFrame').onclick = guard(async () => {
-  const { body, text } = await run('frame', frameMask()), parts = [{ name: 'Cornice', mesh: body, extruder: 2 }]; if (text) parts.push({ name: 'Scritta', mesh: text, extruder: 1 });
-  save(to3MF([{ name: 'Cornice', parts, settings: { layer_height: '0.2', enable_support: '0' } }], { title: 'Cornice per lampada' }), 'cornice.3mf', 'model/3mf');
+  const { body, text } = await run('frame', null, frameMask()), p = [{ name: 'Cornice', mesh: body, extruder: 2 }]; if (text) p.push({ name: 'Scritta', mesh: text, extruder: 1 });
+  save(to3MF([{ name: 'Cornice', parts: p, settings: { layer_height: '0.2', enable_support: '0' } }], { title: 'Cornice per lampada' }), 'cornice.3mf', 'model/3mf');
 });
 
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); el.append(r.domElement);
-  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 1, 2000); cam.position.set(70, -150, 230);
-  const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-60, 80, 160); scene.add(hemi, sun);
-  const ctl = new OrbitControls(cam, r.domElement), group = new THREE.Group(); scene.add(group);
-  const paint = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setSize(w, h, false); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; cam.aspect = w / h; cam.updateProjectionMatrix(); r.render(scene, cam); };
+  const buf = await (await fetch('lampada.bin')).arrayBuffer();
+  const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
+  const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
+  const mesh = (m, color, glow) => {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(m.vertProperties, m.numProp)); g.setIndex(new THREE.BufferAttribute(m.triVerts, 1));
+    const q = g.toNonIndexed(); q.computeVertexNormals(); g.dispose();
+    const o = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color, roughness: .6, emissive: glow ? 0xffca66 : 0, emissiveIntensity: 0 }));
+    o.material.name = glow ? 'luce' : ''; return o;
+  };
+  // lampada.bin: numero di pezzi, poi vertici e triangoli di ognuno (scocca, retro, tasti)
+  const n = new Uint32Array(buf, 0, 1)[0], cnt = new Uint32Array(buf, 4, 2 * n), lamp = []; let at = 4 + 8 * n;
+  // la mascherina ha l'origine al centro del suo appoggio: la lampada si sposta di conseguenza
+  for (let i = 0; i < n; i++) {
+    const v = new Float32Array(buf, at, cnt[2 * i] * 3); at += v.byteLength; const t = new Uint32Array(buf, at, cnt[2 * i + 1] * 3); at += t.byteLength;
+    const o = mesh({ vertProperties: v, triVerts: t, numProp: 3 }, i === 2 ? 0x77787e : 0xffffff); o.position.set(-G.SEAT.x, -G.SEAT.y, -G.SEAT.z); lamp.push(o); scene.add(o);
+  }
+  const magnets = new THREE.Group(), cyl = new THREE.CylinderGeometry(4, 4, 2, 40).rotateX(Math.PI / 2), steel = new THREE.MeshStandardMaterial({ color: 0xd5d8de, roughness: .35, emissive: 0x777a80, emissiveIntensity: .5 });
+  for (const [x, y] of G.FRAME.magnets) { const o = new THREE.Mesh(cyl, steel); o.position.set(x, y, 0); magnets.add(o); }
+  const group = new THREE.Group(); scene.add(group, magnets);
+  const ctl = new OrbitControls(cam, r.domElement);
+  const paint = () => { const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); r.render(scene, cam); };
+  let done = false;
+  const fit = () => { // inquadra tutta la lampada solo la prima volta, poi comanda l'utente
+    if (done) return; const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return; done = true;
+    const d = Math.max(290, 215 * h / w) / 2 / Math.tan(15 * Math.PI / 180);
+    ctl.target.set(0, -G.SEAT.y, 0); cam.position.set(.38, -.42, .82).normalize().multiplyScalar(d).add(ctl.target); ctl.update(); paint();
+  };
   ctl.addEventListener('change', paint);
-  return { THREE, group, paint };
+  return { THREE, group, magnets, lamp, hemi, sun, mesh, paint, fit };
 }
 async function show3d() {
   const n = ++seq;
   try {
     T3 ||= await init3d();
-    // nell'anteprima il disegno guarda sempre in su
-    const [p, f] = await Promise.all([plate({ faceDown: false }), run('frame', frameMask())]);
+    const full = S.kind === 'completa';
+    let r;
+    if (full) r = await run('mask', mask, frameMask(), plateOpts());
+    else { const [p, f] = await Promise.all([plate({ faceDown: false }), run('frame', null, frameMask())]); r = { ...p, ...f }; }
     if (n !== seq) return;
-    const { THREE, group } = T3; for (const c of [...group.children]) { c.geometry.dispose(); c.material.dispose(); group.remove(c); }
-    const add = (m, color, z, y, glow) => { if (!m) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(m.vertProperties, m.numProp)); g.setIndex(new THREE.BufferAttribute(m.triVerts, 1)); const q = g.toNonIndexed(); q.computeVertexNormals(); g.dispose(); const o = new THREE.Mesh(q, new THREE.MeshStandardMaterial({ color, roughness: .65, emissive: glow ? 0xffca66 : 0, emissiveIntensity: glow ? .55 : 0 })); o.position.set(0, y, z); group.add(o); };
-    add(p.white, 0xf4f2ea, 0, G.WIN.cy, light); add(p.black, 0x141418, 0, G.WIN.cy);
-    // cornice staccata, per far vedere come si montano
-    add(f.body, 0x24252b, S.T + 14, 0); add(f.text, 0xeeeeea, S.T + 14, 0);
-    T3.paint();
+    const { group, mesh } = T3; for (const c of [...group.children]) { c.geometry.dispose(); c.material.dispose(); group.remove(c); }
+    const py = full ? 0 : G.WIN.cy, fz = full ? 0 : S.T;
+    const add = (m, color, y, z, layer, glow) => { if (m) { const o = mesh(m, color, glow); if (m === r.body) o.material.name = 'cornice'; o.position.set(0, y, z); o.userData = { z, layer }; group.add(o); } };
+    add(r.white, 0xf4f2ea, py, 0, 1, true); add(r.black, 0x141418, py, 0, 1);
+    add(r.body, 0x24252b, 0, fz, 2); add(r.text, 0xeeeeea, 0, fz, 2);
+    pose(); T3.fit();
   } catch (e) { console.error(e); if (n === seq) toast("L'anteprima 3D non è disponibile su questo dispositivo. Il download funziona lo stesso."); }
+}
+// montata o smontata, accesa o spenta: solo spostamenti e materiali, niente ricalcolo
+function pose() {
+  if (!T3) return;
+  const { group, magnets, lamp, hemi, sun } = T3, full = S.kind === 'completa';
+  for (const o of group.children) { o.position.z = o.userData.z + (exploded ? (full || o.userData.layer === 1 ? 32 : 58) : 0); if (o.material.name === 'luce') o.material.emissiveIntensity = light ? .75 : 0; }
+  // smontata: cornice traslucida, coi magneti visibili dentro le loro sedi
+  for (const o of group.children) if (o.material.name === 'cornice') { o.material.transparent = exploded; o.material.opacity = exploded ? .5 : 1; o.material.depthWrite = !exploded; o.material.needsUpdate = true; }
+  magnets.visible = exploded; magnets.position.z = G.FRAME.magnetZ + 1.05 + (full ? 32 : 58 + S.T);
+  lamp[0].material.color.set(SHELLS[shell]); lamp[1].material.color.set(SHELLS[shell]);
+  for (const o of lamp.slice(0, 2)) { o.material.emissive.set(SHELLS[shell]); o.material.emissiveIntensity = light ? .28 : 0; }
+  hemi.intensity = light ? .7 : 2.2; sun.intensity = light ? .8 : 2.2;
+  $('three').classList.toggle('night', light);
+  T3.paint();
 }
 
 // ---------- comandi
 function setTool(t) { tool = t; document.querySelector(`input[name=tool][value=${t}]`).checked = true; $('brushBox').hidden = t === 'move' || t === 'fill'; cv.style.cursor = t === 'move' ? 'move' : 'crosshair'; if (mask && view === '2d') draw(); }
+function printForm() {
+  const solo = S.kind === 'schermo';
+  $('kindHint').textContent = solo ? 'Per la cornice che hai già: lo schermo va tra la cornice e la lampada. Il bordo sul retro entra nella finestra e lo tiene centrato; si stampa col davanti sul piatto.' : 'Un pezzo unico: cornice, 4 sedi per i magneti e schermo già centrato. Per cambiare grafica stacchi tutta la mascherina.';
+  $('rimBox').hidden = $('pwBox').hidden = $('phBox').hidden = !solo; $('magHint').hidden = solo;
+  $('modeBox').hidden = solo && S.rim; $('downBox').hidden = !solo || S.rim || S.mode !== 'filo';
+}
 function syncForm() {
   for (const id of ['grid', 'T', 'depth', 'pw', 'ph', 'ftext', 'ffont', 'fsize']) $(id).value = S[id];
-  $('neg').checked = S.neg; $('down').checked = S.down; document.querySelector(`input[name=mode][value=${S.mode}]`).checked = true; $('downBox').hidden = S.mode !== 'filo';
+  $('neg').checked = S.neg; $('down').checked = S.down; $('rim').checked = S.rim; document.querySelector(`input[name=mode][value=${S.mode}]`).checked = true; document.querySelector(`input[name=kind][value=${S.kind}]`).checked = true; printForm();
   lists();
 }
 document.querySelectorAll('input[name=tool]').forEach((r) => { r.onchange = () => setTool(r.value); });
-document.querySelectorAll('input[name=view]').forEach((r) => { r.onchange = () => { view = r.value; cv.hidden = view === '3d'; $('three').hidden = view !== '3d'; $('tools').hidden = $('zoom').hidden = view === '3d'; if (view === '3d') show3d(); else draw(); }; });
-document.querySelectorAll('input[name=mode]').forEach((r) => { r.onchange = () => { S.mode = r.value; $('downBox').hidden = S.mode !== 'filo'; update(); commit(); }; });
+document.querySelectorAll('input[name=view]').forEach((r) => { r.onchange = () => { view = r.value; cv.hidden = view === '3d'; $('three').hidden = view !== '3d'; $('tools').hidden = $('zoom').hidden = view === '3d'; $('open3d').hidden = view !== '3d'; if (view === '3d') show3d(); else draw(); }; });
+document.querySelectorAll('input[name=mode]').forEach((r) => { r.onchange = () => { S.mode = r.value; printForm(); update(); commit(); }; });
+document.querySelectorAll('input[name=kind]').forEach((r) => { r.onchange = () => { S.kind = r.value; printForm(); update(); commit(); }; });
+$('rim').onchange = () => { S.rim = $('rim').checked; printForm(); update(); commit(); };
+$('open3d').onclick = () => { exploded = !exploded; $('open3d').setAttribute('aria-pressed', exploded); pose(); };
 for (const id of ['T', 'depth', 'pw', 'ph', 'fsize']) $(id).onchange = () => { const e = $(id), v = parseFloat(e.value); S[id] = Number.isFinite(v) ? Math.min(+e.max, Math.max(+e.min, v)) : fresh()[id]; e.value = S[id]; update(); commit(); };
 $('ftext').oninput = () => { S.ftext = $('ftext').value; update(); }; $('ftext').onchange = commit;
 $('ffont').onchange = () => { S.ffont = $('ffont').value; update(); commit(); };
@@ -436,7 +498,7 @@ $('grid').onchange = () => { S.grid = $('grid').value; lists(); update(); commit
 $('neg').onchange = () => { S.neg = $('neg').checked; update(); commit(); };
 $('down').onchange = () => { S.down = $('down').checked; commit(); };
 $('brush').oninput = () => { brush = +$('brush').value; $('brushOut').value = brush; };
-$('light').onclick = () => { light = !light; $('light').setAttribute('aria-pressed', light); view === '3d' ? show3d() : draw(); };
+$('light').onclick = () => { light = !light; $('light').setAttribute('aria-pressed', light); view === '3d' ? pose() : draw(); };
 $('zoom').onclick = () => { zoom = !zoom; $('zoom').setAttribute('aria-pressed', zoom); draw(); };
 $('undo').onclick = () => travel(hist, future); $('redo').onclick = () => travel(future, hist);
 $('addImg').onclick = () => $('file').click();
@@ -468,6 +530,7 @@ let toastT; function toast(t) { $('toast').textContent = t; $('toast').hidden = 
 function setShell(n) {
   shell = SHELLS[n] ? n : 'Giallo'; const st = document.documentElement.style; st.setProperty('--shell', SHELLS[shell]); st.setProperty('--on-shell', shell === 'Blu' ? '#ffffff' : DARK_TEXT);
   document.querySelectorAll('.shells button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.n === shell));
+  if (view === '3d') pose();
   try { localStorage.setItem('mascherine-lampada', shell); } catch { /* storage bloccato */ }
 }
 for (const n in SHELLS) { const b = mk('button', { type: 'button', title: n, onclick: () => setShell(n) }); b.dataset.n = n; b.style.background = SHELLS[n]; b.setAttribute('aria-label', `Lampada: ${n.toLowerCase()}`); document.querySelector('.shells').append(b); }

@@ -8,7 +8,9 @@ export const WIN = { x0: -38.5, x1: 38.5, y0: -28.45, y1: 41.35 };
 WIN.w = WIN.x1 - WIN.x0; WIN.h = WIN.y1 - WIN.y0; WIN.cx = 0; WIN.cy = (WIN.y0 + WIN.y1) / 2;
 export const FRAME = { T: 5.55, magnetD: 8.1, magnetZ: 0.2, magnetH: 2.1, magnets: [[-50, -41.25], [50, -41.25], [-50, 46.75], [50, 46.75]] };
 export const POCKET = 8;       // profondità della sede nella scocca = piastrina 2 + cornice 6
+export const SEAT = { x: 0, y: 53.87, z: -0.75 }; // dove poggia il centro della mascherina, nelle coordinate della scocca
 export const PLATE = { w: 86, h: 77, T: 2 }; // misure ricavate dalle foto (la piastrina non è nel 3MF)
+export const RIM = { h: 1.6, wall: 1.2, gap: 0.2 }; // bordo di centraggio
 export const TEXT_AREA = { cx: 0, cy: -40.5, w: 84, h: 13 };
 
 // ---- maschera -> contorni
@@ -77,8 +79,12 @@ const flipZ = (m, T) => m.rotate([0, 180, 0]).translate([0, 0, T]); // faccia da
 
 // Piastrina: { white, black } (Manifold, black può mancare). mask copre la finestra.
 // mode 'filo' | 'rilievo'; faceDown: stampata col disegno contro il piatto (solo a filo).
-export function buildPlate(M, mask, { w = PLATE.w, h = PLATE.h, T = PLATE.T, depth = 0.6, mode = 'filo', faceDown = false } = {}) {
-  const base = M.CrossSection.square([w, h], true).extrude(T);
+export function buildPlate(M, mask, { w = PLATE.w, h = PLATE.h, T = PLATE.T, depth = 0.6, mode = 'filo', faceDown = false, rim = false } = {}) {
+  let base = M.CrossSection.square([w, h], true).extrude(T);
+  if (rim) { // cornicetta sul retro che entra nella finestra della scocca e tiene centrato lo schermo
+    const o = [WIN.w - 2 * RIM.gap, WIN.h - 2 * RIM.gap], i = o.map((v) => v - 2 * RIM.wall);
+    base = base.add(M.CrossSection.square(o, true).subtract(M.CrossSection.square(i, true)).extrude(RIM.h + 0.2).translate([0, 0, -RIM.h]));
+  }
   const cs = maskSection(M, mask, { cx: 0, cy: 0, w: WIN.w, h: WIN.h });
   let white = base, black = null;
   if (cs && !cs.isEmpty()) {
@@ -92,9 +98,19 @@ export function buildPlate(M, mask, { w = PLATE.w, h = PLATE.h, T = PLATE.T, dep
   return { white, black };
 }
 
+// Mascherina completa in un pezzo: cornice con le sedi dei magneti fino al fondo della sede, schermo bianco
+// incastonato e centrato sulla finestra. Origine = centro della cornice, davanti in su.
+export function buildMask(M, mask, textMask, { T = PLATE.T, depth = 0.6, mode = 'filo' } = {}) {
+  const p = buildPlate(M, mask, { T, depth, mode });
+  const f = buildFrame(M, textMask, { H: T + FRAME.T });
+  const seat = M.CrossSection.square([PLATE.w, PLATE.h], true).translate([WIN.cx, WIN.cy]).extrude(T);
+  const mv = (m) => m && m.translate([WIN.cx, WIN.cy, 0]);
+  return { white: mv(p.white), black: mv(p.black), body: f.body.subtract(seat), text: f.text };
+}
+
 // Cornice: profilo, finestra e sedi dei magneti del modello originale; scritta a filo facoltativa.
-export function buildFrame(M, textMask, { depth = 0.6 } = {}) {
-  const { T, magnetD, magnetH, magnetZ, magnets } = FRAME;
+export function buildFrame(M, textMask, { depth = 0.6, H: T = FRAME.T } = {}) {
+  const { magnetD, magnetH, magnetZ, magnets } = FRAME;
   const win = M.CrossSection.square([WIN.w, WIN.h], true).translate([WIN.cx, WIN.cy]);
   let body = new M.CrossSection([OUTLINE], 'NonZero').subtract(win).extrude(T);
   for (const [x, y] of magnets) body = body.subtract(M.Manifold.cylinder(magnetH, magnetD / 2, magnetD / 2, 56).translate([x, y, magnetZ]));

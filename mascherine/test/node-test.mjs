@@ -40,6 +40,26 @@ const sp = G.buildPlate(M, { f: sm, W: 640, H: 576, smooth: true }); check('lisc
 // cornice: stesso volume dell'originale senza le scritte (tolleranza: lettere e POWER)
 const fr = G.buildFrame(M, null); check('cornice', fr.body); console.log('volume cornice', fr.body.volume().toFixed(0), '(originale 42141 con lettere incise)');
 const ft = G.buildFrame(M, { f: mk((x, y) => ((x >> 4) & 1) && y > 20 && y < 100, 840, 130), W: 840, H: 130, smooth: true }); check('cornice+testo', ft.body); check('testo', ft.text);
+// mascherina completa e schermo col bordo, provati dentro la scocca vera
+const { readFileSync } = await import('node:fs');
+const buf = readFileSync(new URL('../lampada.bin', import.meta.url)), ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.length), nn = new Uint32Array(ab, 0, 7);
+const lm = new M.Mesh({ numProp: 3, vertProperties: new Float32Array(ab, 28, nn[1] * 3), triVerts: new Uint32Array(ab, 28 + nn[1] * 12, nn[2] * 3) }); lm.merge();
+const shell = new M.Manifold(lm).translate([-G.SEAT.x, -G.SEAT.y, -G.SEAT.z]);
+const txt = { f: mk((x, y) => ((x >> 4) & 1) && y > 20 && y < 100, 840, 130), W: 840, H: 130, smooth: true };
+for (const [n, f] of Object.entries(masks)) for (const mode of ['filo', 'rilievo']) {
+  if (n === 'scacchi') continue;
+  const r = G.buildMask(M, { f, W, H }, txt, { mode }), l = Object.entries(r).filter(([, m]) => m);
+  for (const [k, m] of l) { check(`completa ${n} ${mode} ${k}`, m); assert.ok(m.intersect(shell).volume() < 0.01, `${k} entra nella scocca`); }
+  for (let i = 0; i < l.length; i++) for (let j = 0; j < i; j++) assert.ok(l[i][1].intersect(l[j][1]).volume() < 0.01, `${n} ${mode}: ${l[i][0]} e ${l[j][0]} si sovrappongono`);
+  // sedi dei magneti: vuote dentro, chiuse sotto e sopra
+  for (const [x, y] of G.FRAME.magnets) { const c = (z, h) => r.body.intersect(M.Manifold.cylinder(h, 4, 4, 48).translate([x, y, z])).volume(); assert.ok(c(0.25, 2) < 1e-3 && c(0, 0.2) > 9 && c(2.3, 0.2) > 9, 'sede magnete'); }
+  const bb = r.body.boundingBox(); assert.ok(Math.abs(bb.min[2]) < 1e-4 && bb.max[2] <= G.POCKET);
+}
+const rp = G.buildPlate(M, { f: masks.rumore, W, H }, { rim: true }); check('bordo', rp.white);
+assert.ok(rp.white.translate([0, G.WIN.cy, 0]).intersect(shell).volume() < 0.01, 'bordo nella finestra');
+assert.ok(rp.white.translate([0.4, G.WIN.cy, 0]).intersect(shell).volume() > 0.1, 'il bordo deve fermare lo schermo');
+const rd = G.buildPlate(M, { f: masks.rumore, W, H }, { rim: true, faceDown: true }); check('bordo giù', rd.white); assert.ok(Math.abs(rd.white.boundingBox().min[2]) < 1e-4);
+console.log('completa e centraggio ok');
 const out = process.env.OUT; if (out) { mkdirSync(out, { recursive: true });
   const p = G.buildPlate(M, { f: masks.rumore, W, H });
   writeFileSync(out + '/t.3mf', to3MF([{ name: 'Schermo', parts: [{ name: 'Bianco', mesh: p.white.getMesh(), extruder: 1 }, { name: 'Nero', mesh: p.black.getMesh(), extruder: 2 }] }]));
