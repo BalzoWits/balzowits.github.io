@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import Module from '../lib/manifold.js';
-import * as G from '../geometry.js?v=4';
+import * as G from '../geometry.js?v=5';
 import { to3MF, toSTL } from '../export.js';
 const M = await Module(); M.setup();
 

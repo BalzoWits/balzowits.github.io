@@ -1,6 +1,6 @@
 // Traduzioni inglesi (la pagina è scritta in italiano). Vedi i18n.js.
 export const TEXT = {
-  'Specchio 3D': '3D Mirror', 'scrivi quello che vuoi sulla mascherina': 'write anything you like on the faceplate', 'Caricamento…': 'Loading…',
+  'scrivi quello che vuoi sulla mascherina': 'write anything you like on the faceplate', 'Caricamento…': 'Loading…',
   'Prima parola': 'First word', 'Seconda parola': 'Second word', 'Stile della prima parola': 'First word style', 'Stile della seconda parola': 'Second word style',
   'Inclinato': 'Slanted', 'Pennarello': 'Marker', 'Lettere unite in un pezzo solo': 'Join letters into one piece',
   "Una delle due può restare vuota. Vanno bene lettere, accenti, numeri e . , : ! ? ' - + / & ♥": "Either word can be left empty. Letters, accents, numbers and . , : ! ? ' - + / & ♥ all work.",

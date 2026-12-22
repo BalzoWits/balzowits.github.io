@@ -10,7 +10,7 @@ html, body { margin: 0; height: 100%; }
 body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--panel); color: var(--text); }
 main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: 100%; }
 .stage { background: var(--shell); color: var(--on-shell); display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 14px 18px; gap: 12px; transition: background .25s; }
-h1 { font: 15px/1 "Press Start", monospace; margin: 0 8px 0 0; }
+h1 { font: 15px/1.4 "Press Start", monospace; margin: 0 8px 0 0; }
 h2 { font-size: 15px; font-weight: 650; margin: 0 0 10px; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .grow { flex: 1; }

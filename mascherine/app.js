@@ -1,5 +1,5 @@
-import * as G from './geometry.js?v=4';
-import { to3MF } from './export.js?v=4';
+import * as G from './geometry.js?v=5';
+import { to3MF } from './export.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const FONTS = { 'Press Start': 'Pixel', Bebas: 'Bebas Neue', 'Black Ops': 'Black Ops One', Marker: 'Permanent Marker', Pacifico: 'Pacifico' };
@@ -414,7 +414,7 @@ async function example(n) {
 let worker, jobs = new Map(), jid = 0;
 function run(kind, m, text) {
   if (!worker) {
-    worker = new Worker('./worker.js?v=4', { type: 'module' });
+    worker = new Worker('./worker.js?v=5', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
@@ -447,7 +447,7 @@ $('dlFrame').onclick = guard(async () => {
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const buf = await (await fetch('lampada.bin?v=4')).arrayBuffer();
+  const buf = await (await fetch('lampada.bin?v=5')).arrayBuffer();
   const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
