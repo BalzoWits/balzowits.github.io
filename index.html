@@ -122,6 +122,11 @@ const LOGHI = {
   'Preventivatore-3D': `<svg viewBox="0 0 48 48"><path d="M24 6l15 8.5v17L24 40 9 31.5v-17z" fill="#16808a"/><path d="M24 6l15 8.5L24 23 9 14.5z" fill="#3fb3be"/><path d="M24 23v17l15-8.5v-17z" fill="#0e5c63"/><text x="31.5" y="32" font-family="Inter,Arial" font-weight="700" font-size="11" fill="#fff" text-anchor="middle">€</text></svg>`,
 };
 
+// pagine che stanno in una cartella di questo sito: non sono repository, l'API non le elenca
+const CARTELLE = [
+  { name: 'specchio', description: 'Specchio a forma di console con la scritta che vuoi, da stampare in 3D', topics: ['stampa-3d'], pushed_at: '2026-12-22T15:39:00Z' },
+];
+
 // usati se l'API di GitHub non risponde (limite di 60 richieste l'ora per rete)
 const RISERVA = [
   ['manifesti', 'Pagina non ufficiale per sfogliare i manifesti di Manifestipolitici.it (Fondazione Gramsci Emilia-Romagna)', 'archivio'],
@@ -197,6 +202,8 @@ async function avvia() {
     progetti = RISERVA;
     $('stato').textContent = 'GitHub non ha risposto: mostro l\'ultimo elenco salvato.';
   }
+  // le cartelle vanno al loro posto per data (l'elenco è dal più recente)
+  progetti = [...progetti, ...CARTELLE].sort((a, b) => (b.pushed_at || '').localeCompare(a.pushed_at || ''));
   disegnaFiltri();
   // aspetto le pagine dei progetti al massimo 2 secondi, poi disegno comunque
   const tutte = Promise.all(progetti.map(arricchisci));
