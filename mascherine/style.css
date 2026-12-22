@@ -35,9 +35,6 @@ button:disabled { opacity: .45; cursor: default; }
 .seg span { display: block; padding: 6px 12px; min-height: 34px; }
 .seg input:checked + span { background: var(--on-shell); color: var(--shell); }
 .seg input:focus-visible + span { outline: 2px solid currentColor; outline-offset: -4px; }
-.seg.wide { display: flex; border-color: var(--line); margin-bottom: 12px; }
-.seg.wide label { flex: 1; margin: 0; text-align: center; color: var(--text); }
-.seg.wide input:checked + span { background: var(--text); color: var(--panel); }
 .shells { display: flex; gap: 6px; margin-left: auto; }
 .shells button { width: 30px; min-height: 30px; padding: 0; border-radius: 50%; border: 2px solid var(--on-shell); }
 .shells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--shell), inset 0 0 0 5px var(--on-shell); }
@@ -58,7 +55,8 @@ button:disabled { opacity: .45; cursor: default; }
 summary { cursor: pointer; font-weight: 650; }
 details[open] summary { margin-bottom: 10px; }
 details .hint { margin: 0 0 12px; }
-details .primary + .hint { margin: 10px 0 0; }
+details .hint.after { margin: 10px 0 0; }
+details > button { width: 100%; }
 .links { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin-top: 10px; font-size: 14px; color: var(--muted); }
 .links button { background: none; border: 0; padding: 4px 0; min-height: 32px; text-decoration: underline; text-underline-offset: 3px; }
 #clear { margin-left: auto; }
@@ -78,7 +76,6 @@ body.drop .view { outline: 3px dashed var(--on-shell); outline-offset: -6px; }
   .seg span { padding: 6px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
-.hint.tight { margin: 0 0 12px; }
 #three { border-radius: 14px; overflow: hidden; background: #d9dade; }
 #three.night { background: #17181d; }
 .align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
