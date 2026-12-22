@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import Module from '../lib/manifold.js';
-import * as G from '../geometry.js?v=5';
+import * as G from '../geometry.js?v=6';
 import { to3MF, toSTL } from '../export.js';
 const M = await Module(); M.setup();
 
@@ -25,14 +25,18 @@ for (const [n, f] of Object.entries(masks)) for (const o of [{}]) {
   const t = Date.now(), { white, black } = G.buildPlate(M, { f, W, H }, o), name = `${n} ${JSON.stringify(o)}`;
   check(name + ' bianco', white); if (black) check(name + ' nero', black);
   const cnt = f.reduce((a, v) => a + (v > 0), 0);
-  assert.ok(Math.abs((black ? black.volume() : 0) - cnt * px * 0.6) < Math.max(1e-6, cnt * px * 0.6 * 0.03), name + ' volume nero');
-  const tot = white.volume() + (black ? black.volume() : 0), at = 86 * 77 * 2;
-  assert.ok(Math.abs(tot - at) < 0.03 * cnt * px + 0.1, `${name} totale ${tot} ${at}`);
+  const T = G.PLATE.T, full = (G.PLATE.w * G.PLATE.h - (4 - Math.PI) * G.PLATE.r ** 2) * T;
+  assert.ok(Math.abs((black ? black.volume() : 0) - cnt * px * T) < Math.max(1e-6, cnt * px * T * 0.03), name + ' volume nero');
+  assert.ok(Math.abs(white.volume() + (black ? black.volume() : 0) - full) < 0.05, name + ' totale');
+  // spessore: niente oltre 0,6 mm, nero e bianco non si sovrappongono
+  for (const m of [white, black]) if (m) { const b = m.boundingBox(); assert.ok(b.min[2] === 0 && Math.abs(b.max[2] - 0.6) < 1e-6, name + ' spessore'); }
+  if (black) assert.ok(white.intersect(black).volume() < 1e-3, name + ' sovrapposti');
+  const bw = white.boundingBox(); assert.ok(Math.abs(bw.max[0] - bw.min[0] - 86) < 1e-4 && Math.abs(bw.max[1] - bw.min[1] - 77.6) < 1e-4, name + ' misure');
   console.log('ok', name, Date.now() - t, 'ms');
 }
-// orientamento: pixel in alto a sinistra -> x<0, y>0 a faccia in su
+// orientamento: pixel in alto a sinistra -> x>0, y>0, perché il davanti sta sul piatto
 const c1 = mk((x, y) => x < 20 && y < 20);
-let b = G.buildPlate(M, { f: c1, W, H }).black.boundingBox(); assert.ok(b.max[0] < 0 && b.min[1] > 0 && Math.abs(b.max[2] - 2) < 1e-4);
+const b = G.buildPlate(M, { f: c1, W, H }).black.boundingBox(); assert.ok(b.min[0] > 0 && b.min[1] > 0, 'deve uscire specchiato');
 // liscio
 const sm = mk((x, y) => Math.hypot(x - 320, y - 288) < 200 && Math.hypot(x - 320, y - 288) > 120, 640, 576);
 const sp = G.buildPlate(M, { f: sm, W: 640, H: 576, smooth: true }); check('liscio b', sp.white); check('liscio n', sp.black);

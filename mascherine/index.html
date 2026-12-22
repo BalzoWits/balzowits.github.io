@@ -6,7 +6,7 @@
 <title>Custom Game Boy Lamp Faceplate</title>
 <meta name="description" content="Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due colori.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='2.5' fill='%23202127'/%3E%3Crect x='3.5' y='3' width='9' height='8' fill='%23ffd98a'/%3E%3Cpath d='M5 9h2V7h2V5h2v4z' fill='%23202127'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
 </head>
@@ -74,7 +74,7 @@
 
     <section>
       <button id="dlPlate" type="button" class="primary">Scarica lo schermo (.3mf)</button>
-      <p class="hint">Piatto, da mettere dietro la cornice come nel modello originale. Filamento 1 bianco, filamento 2 nero, senza supporti.</p>
+      <p class="hint">Uguale all'originale: 86 × 77,6 mm, spesso 0,6 mm (3 layer da 0,2), così la luce passa. Filamento 1 nero, filamento 2 bianco. Il disegno esce specchiato perché il davanti va contro il piatto.</p>
     </section>
 
     <details id="frameBox">
@@ -95,6 +95,6 @@
   </aside>
 </main>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>

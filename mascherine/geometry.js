@@ -1,15 +1,15 @@
 // Geometria delle mascherine. Modulo puro: gira nel browser e in node, riceve manifold già pronto.
 // Misure in mm, prese da GameboyLamp_2.3mf (Faceplate.stl e Face.stl); origine = centro della cornice.
-import { traceContours, padMask, simplifyClosed } from './trace.js?v=5';
+import { traceContours, padMask, simplifyClosed } from './trace.js?v=6';
 
 export const OUTLINE = [[-60.85,-46.25],[-60.801,-46.802],[-60.76,-47.271],[-60.616,-47.806],[-60.493,-48.261],[-60.258,-48.763],[-60.058,-49.189],[-59.739,-49.642],[-59.467,-50.027],[-59.074,-50.417],[-58.739,-50.749],[-58.284,-51.064],[-57.897,-51.333],[-57.623,-51.464],[-57.391,-51.576],[-57.146,-51.656],[-56.857,-51.749],[-56.304,-51.847],[-55.316,-51.947],[-53.493,-52.127],[-52.423,-52.225],[-50.517,-52.385],[-49.363,-52.48],[-48.122,-52.572],[-44.207,-52.84],[-42.878,-52.929],[-41.458,-53.015],[-39.521,-53.126],[-38.009,-53.208],[-36.133,-53.304],[-34.53,-53.384],[-32.715,-53.469],[-31.026,-53.546],[-29.156,-53.627],[-27.385,-53.7],[-25.465,-53.777],[-23.617,-53.849],[-21.664,-53.922],[-19.744,-53.991],[-15.81,-54.126],[-13.821,-54.192],[-11.875,-54.254],[-9.823,-54.318],[-7.915,-54.375],[-5.804,-54.437],[-3.95,-54.491],[-1.781,-54.551],[-0.0,-54.6],[1.781,-54.551],[3.95,-54.491],[5.804,-54.437],[7.915,-54.375],[9.823,-54.318],[11.875,-54.254],[13.821,-54.192],[15.81,-54.126],[19.744,-53.991],[21.664,-53.922],[23.617,-53.849],[25.465,-53.777],[27.385,-53.7],[29.156,-53.627],[31.026,-53.546],[32.715,-53.469],[34.53,-53.384],[36.133,-53.304],[38.009,-53.208],[39.521,-53.126],[41.458,-53.015],[42.878,-52.929],[44.207,-52.84],[48.122,-52.572],[49.363,-52.48],[50.517,-52.385],[52.423,-52.225],[53.493,-52.127],[55.316,-51.947],[56.304,-51.847],[56.857,-51.749],[57.102,-51.67],[57.391,-51.576],[57.897,-51.333],[58.352,-51.017],[58.739,-50.749],[59.133,-50.359],[59.467,-50.027],[59.787,-49.574],[60.058,-49.189],[60.293,-48.687],[60.493,-48.261],[60.638,-47.726],[60.76,-47.271],[60.809,-46.719],[60.85,-46.25],[60.85,51.75],[60.798,52.149],[60.753,52.488],[60.468,53.175],[60.015,53.765],[59.425,54.218],[59.053,54.372],[58.738,54.503],[58.339,54.555],[58.0,54.6],[-58.0,54.6],[-58.399,54.547],[-58.738,54.503],[-59.425,54.218],[-60.015,53.765],[-60.468,53.175],[-60.622,52.803],[-60.753,52.488],[-60.805,52.089],[-60.85,51.75]];
 // finestra della cornice, uguale a quella nella scocca
 export const WIN = { x0: -38.5, x1: 38.5, y0: -28.45, y1: 41.35 };
 WIN.w = WIN.x1 - WIN.x0; WIN.h = WIN.y1 - WIN.y0; WIN.cx = 0; WIN.cy = (WIN.y0 + WIN.y1) / 2;
 export const FRAME = { T: 5.55, magnetD: 8.1, magnetZ: 0.2, magnetH: 2.1, magnets: [[-50, -41.25], [50, -41.25], [-50, 46.75], [50, 46.75]] };
-export const POCKET = 8;       // profondità della sede nella scocca = piastrina 2 + cornice 6
+export const POCKET = 8;       // profondità della sede nella scocca
 export const SEAT = { x: 0, y: 53.87, z: -0.75 }; // dove poggia il centro della mascherina, nelle coordinate della scocca
-export const PLATE = { w: 86, h: 77, T: 2, black: 0.6 }; // misure ricavate dalle foto (la piastrina non è nel 3MF)
+export const PLATE = { w: 86, h: 77.6, T: 0.6, r: 1 }; // misurata su PokemonYellowFaceplate_1_1.3mf
 export const TEXT_AREA = { cx: 0, cy: -40.5, w: 84, h: 13 };
 
 // ---- maschera -> contorni
@@ -74,13 +74,16 @@ function maskSection(M, mask, area) {
   return new M.CrossSection(polys, 'EvenOdd');
 }
 
-// Schermo: lastra piatta come l'originale, col nero a filo sul davanti (in su).
+// Schermo, uguale all'originale: lastra da 0,6 mm con gli angoli tondi, nero e bianco passanti per tutto lo
+// spessore (così la luce passa), già girata per la stampa: davanti sul piatto, quindi specchiata.
 // Ritorna { white, black } (Manifold, black può mancare). mask copre la finestra.
-export function buildPlate(M, mask, { w = PLATE.w, h = PLATE.h, T = PLATE.T, depth = PLATE.black } = {}) {
-  const base = M.CrossSection.square([w, h], true).extrude(T);
+export function buildPlate(M, mask) {
+  const { w, h, T, r } = PLATE;
+  const base = M.CrossSection.square([w - 2 * r, h - 2 * r], true).offset(r, 'Round', 2, 88);
   const cs = maskSection(M, mask, { cx: 0, cy: 0, w: WIN.w, h: WIN.h });
-  if (!cs || cs.isEmpty()) return { white: base, black: null };
-  return { white: base.subtract(cs.extrude(depth + 1).translate([0, 0, T - depth])), black: cs.extrude(depth).translate([0, 0, T - depth]) };
+  if (!cs || cs.isEmpty()) return { white: base.extrude(T), black: null };
+  const ink = cs.mirror([1, 0]), rest = base.subtract(ink);
+  return { white: rest.extrude(T), black: ink.extrude(T) };
 }
 
 // Cornice: profilo, finestra e sedi dei magneti del modello originale; scritta a filo facoltativa.

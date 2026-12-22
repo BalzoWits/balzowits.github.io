@@ -1,5 +1,5 @@
-import * as G from './geometry.js?v=5';
-import { to3MF } from './export.js?v=5';
+import * as G from './geometry.js?v=6';
+import { to3MF } from './export.js?v=6';
 
 const $ = (id) => document.getElementById(id);
 const FONTS = { 'Press Start': 'Pixel', Bebas: 'Bebas Neue', 'Black Ops': 'Black Ops One', Marker: 'Permanent Marker', Pacifico: 'Pacifico' };
@@ -414,7 +414,7 @@ async function example(n) {
 let worker, jobs = new Map(), jid = 0;
 function run(kind, m, text) {
   if (!worker) {
-    worker = new Worker('./worker.js?v=5', { type: 'module' });
+    worker = new Worker('./worker.js?v=6', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
@@ -437,17 +437,17 @@ const empty = () => { if (mask.f.some((v) => v >= 128)) return false; toast('Lo 
 $('dlPlate').onclick = guard(async () => {
   if (empty()) return;
   const { white, black } = await run('plate', mask);
-  save(to3MF([{ name: 'Schermo', parts: [{ name: 'Bianco', mesh: white, extruder: 1 }, { name: 'Nero', mesh: black, extruder: 2 }], settings: SET }], { title: 'Schermo per lampada' }), 'schermo.3mf', 'model/3mf');
+  save(to3MF([{ name: 'Schermo', parts: [{ name: 'Nero', mesh: black, extruder: 1 }, { name: 'Bianco', mesh: white, extruder: 2 }], settings: SET }], { title: 'Schermo per lampada' }), 'schermo.3mf', 'model/3mf');
 });
 $('dlFrame').onclick = guard(async () => {
-  const { body, text } = await run('frame', null, frameMask()), p = [{ name: 'Cornice', mesh: body, extruder: 2 }]; if (text) p.push({ name: 'Scritta', mesh: text, extruder: 1 });
+  const { body, text } = await run('frame', null, frameMask()), p = [{ name: 'Cornice', mesh: body, extruder: 1 }]; if (text) p.push({ name: 'Scritta', mesh: text, extruder: 2 });
   save(to3MF([{ name: 'Cornice', parts: p, settings: { layer_height: '0.2', enable_support: '0' } }], { title: 'Cornice per lampada' }), 'cornice.3mf', 'model/3mf');
 });
 
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const buf = await (await fetch('lampada.bin?v=5')).arrayBuffer();
+  const buf = await (await fetch('lampada.bin?v=6')).arrayBuffer();
   const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
@@ -487,7 +487,9 @@ async function show3d() {
     const { group, mesh } = T3; for (const c of [...group.children]) { c.geometry.dispose(); c.material.dispose(); group.remove(c); }
     const py = G.WIN.cy, fz = G.PLATE.T;
     const add = (m, color, y, z, layer, glow) => { if (m) { const o = mesh(m, color, glow); if (m === r.body) o.material.name = 'cornice'; o.position.set(0, y, z); o.userData = { z, layer }; group.add(o); } };
-    add(r.white, 0xf4f2ea, py, 0, 1, true); add(r.black, 0x141418, py, 0, 1);
+    // lo schermo esce girato per la stampa: qui torna col davanti in su
+    add(r.white, 0xf4f2ea, py, fz, 1, true); add(r.black, 0x141418, py, fz, 1);
+    for (const o of group.children) o.rotation.y = Math.PI;
     add(r.body, 0x24252b, 0, fz, 2); add(r.text, 0xeeeeea, 0, fz, 2);
     pose(); T3.fit();
   } catch (e) { console.error(e); if (n === seq) toast("L'anteprima 3D non è disponibile su questo dispositivo. Il download funziona lo stesso."); }

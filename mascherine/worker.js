@@ -1,6 +1,6 @@
 // Calcolo dei solidi fuori dalla pagina: con un retino fitto può durare parecchi secondi.
 import Module from './lib/manifold.js';
-import { buildPlate, buildFrame } from './geometry.js?v=5';
+import { buildPlate, buildFrame } from './geometry.js?v=6';
 const ready = Module().then((M) => { M.setup(); return M; });
 const mesh = (m) => { if (!m) return null; const g = m.getMesh(); return { vertProperties: g.vertProperties.slice(), triVerts: g.triVerts.slice(), numProp: g.numProp }; };
 onmessage = async ({ data }) => {
