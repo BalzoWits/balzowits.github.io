@@ -1,5 +1,5 @@
-import * as G from './geometry.js';
-import { to3MF, toSTL } from './export.js';
+import * as G from './geometry.js?v=3';
+import { to3MF, toSTL } from './export.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const FONTS = { 'Press Start': 'Pixel', Bebas: 'Bebas Neue', 'Black Ops': 'Black Ops One', Marker: 'Permanent Marker', Pacifico: 'Pacifico' };
@@ -63,8 +63,11 @@ const fontPx = (l, H) => { const p = l.size * H; return l.font === 'Press Start'
 function textBox(l, H) {
   const px = fontPx(l, H), lines = l.text.split('\n');
   meas.font = `${px}px "${l.font}"`;
-  const lh = px * (l.font === 'Press Start' ? 1.25 : 1.15);
-  return { px, lines, lh, ws: lines.map((t) => meas.measureText(t).width), h: lh * lines.length };
+  const lh = px * (l.font === 'Press Start' ? 1.25 : 1.15), m = lines.map((t) => meas.measureText(t));
+  const L = m.map((q) => q.actualBoundingBoxLeft), ws = m.map((q, i) => Math.max(0, L[i] + q.actualBoundingBoxRight));
+  const ys = m.flatMap((q, i) => (ws[i] ? [i * lh - q.actualBoundingBoxAscent, i * lh + q.actualBoundingBoxDescent] : []));
+  const top = ys.length ? Math.min(...ys) : -px, h = ys.length ? Math.max(...ys) - top : px;
+  return { px, lines, lh, L, ws, top, h };
 }
 // riquadro del livello in pixel della griglia
 function box(l) {
@@ -83,7 +86,7 @@ function drawLayer(l, f, W, H) {
     const pass = (halo) => {
       wg.clearRect(0, 0, W, H);
       t.lines.forEach((s, i) => {
-        let x = l.x * W - t.ws[i] / 2, y = b.y + i * t.lh + t.px * (l.font === 'Press Start' ? 1 : 0.9);
+        let x = l.x * W - t.ws[i] / 2 + t.L[i], y = b.y - t.top + i * t.lh;
         if (crisp) { x = Math.round(x); y = Math.round(y); }
         if (halo) { wg.lineWidth = halo; wg.strokeText(s, x, y); }
         wg.fillText(s, x, y);
@@ -163,6 +166,11 @@ function draw() {
   } else cg.fillStyle = '#e4e3dd';
   cg.fillRect(R.x, R.y, R.w, R.h);
   cg.imageSmoothingEnabled = mask.smooth; cg.save(); cg.beginPath(); cg.rect(R.x, R.y, R.w, R.h); cg.clip(); const o = mask.smooth ? 1.5 : 0; cg.drawImage(scr, R.x - o, R.y - o, R.w + 2 * o, R.h + 2 * o); cg.restore();
+  if (guides.length) {
+    cg.save(); cg.strokeStyle = '#00b3ff'; cg.lineWidth = 1.5 * dpr; cg.beginPath();
+    for (const [ax, t] of guides) { if (ax === 'x') { const x = R.x + t * R.w; cg.moveTo(x, R.y - 14 * dpr); cg.lineTo(x, R.y + R.h + 14 * dpr); } else { const y = R.y + t * R.h; cg.moveTo(R.x - 14 * dpr, y); cg.lineTo(R.x + R.w + 14 * dpr, y); } }
+    cg.stroke(); cg.restore();
+  }
   const l = S.layers[sel];
   if (l && tool === 'move') {
     const b = box(l), s = R.w / W, t = R.h / H;
@@ -185,6 +193,39 @@ function warnings() {
   if (!mask.smooth && W === 160) { const n = G.lonely(f, W, H); if (n > 40) out.push(`Ci sono ${n} pixel isolati da 0,48 mm: con l'ugello da 0,4 alcuni possono saltare. Prova la grana 80×72 oppure l'ugello da 0,2.`); }
   if (mask.smooth && G.thinShare(f, W, H, 1) > 0.04) out.push('Alcuni tratti neri sono più sottili di 0,4 mm e lo slicer potrebbe saltarli.');
   $('warn').replaceChildren(...out.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+}
+
+// ---------- aggancio (calamita): bordi e centro dello schermo e degli altri livelli
+let snapOn = true, guides = [];
+const SNAP = 7; // distanza in pixel dello schermo
+function targets(skip) {
+  const [W, H] = dims(), X = [0, .5, 1], Y = [0, .5, 1];
+  S.layers.forEach((o, i) => { if (i === skip) return; const b = box(o); X.push(b.x / W, o.x, (b.x + b.w) / W); Y.push(b.y / H, o.y, (b.y + b.h) / H); });
+  return { X, Y };
+}
+// sposta: per ogni asse sceglie la coppia (lato o centro del livello, linea) più vicina
+function snapMove(l, free) {
+  guides = []; if (!snapOn || free) return;
+  const [W, H] = dims(), b = box(l), T = targets(sel), d = devicePixelRatio || 1;
+  for (const [ax, half, list, len] of [['x', b.w / W / 2, T.X, R.w], ['y', b.h / H / 2, T.Y, R.h]]) {
+    let best = SNAP * d / len, to = null;
+    // il centro prima dei lati, lo schermo prima degli altri livelli: a parità vince il primo
+    for (const o of [0, -half, half]) for (const t of list) { const e = Math.abs(l[ax] + o - t); if (e < best - 1e-6) { best = e; to = t - o; } }
+    if (to === null) continue;
+    l[ax] = to;
+    for (const t of new Set(list)) if ([0, -half, half].some((o) => Math.abs(to + o - t) < 1e-4)) guides.push([ax, t]);
+  }
+}
+// ridimensiona (dal centro): i lati si fermano su bordi dello schermo e lati degli altri
+function snapSize(l, free) {
+  guides = []; if (!snapOn || free || (l.type === 'txt' && !smooth())) return;
+  const [W, H] = dims(), b = box(l), T = targets(sel), d = devicePixelRatio || 1; let best = SNAP * d, k = 1;
+  for (const [c, half, list, len] of [[l.x, b.w / W / 2, T.X, R.w], [l.y, b.h / H / 2, T.Y, R.h]]) for (const t of list) {
+    const want = Math.abs(t - c), e = Math.abs(want - half) * len; if (want > .01 && e < best) { best = e; k = want / half; }
+  }
+  if (k === 1) return;
+  l.size *= k; const n = box(l);
+  for (const [ax, c, half, list] of [['x', l.x, n.w / W / 2, T.X], ['y', l.y, n.h / H / 2, T.Y]]) for (const t of new Set(list)) if (Math.abs(Math.abs(t - c) - half) < 1e-3) guides.push([ax, t]);
 }
 
 // ---------- puntatore
@@ -240,14 +281,14 @@ cv.addEventListener('pointermove', (e) => {
   const p = pos(e); pts.set(e.pointerId, p); if (!act) return;
   const l = S.layers[sel], [W, H] = dims();
   act.moved = true;
-  if (act.t === 'move') { l.x = Math.round((act.x + (p.x - act.p.x) / R.w) * W) / W; l.y = Math.round((act.y + (p.y - act.p.y) / R.h) * H) / H; clampLayer(l); }
-  else if (act.t === 'size') { l.size = act.s * Math.hypot(p.x - act.c.x, p.y - act.c.y) / act.d; clampLayer(l); syncSize(); }
+  if (act.t === 'move') { l.x = Math.round((act.x + (p.x - act.p.x) / R.w) * W) / W; l.y = Math.round((act.y + (p.y - act.p.y) / R.h) * H) / H; clampLayer(l); snapMove(l, e.altKey); }
+  else if (act.t === 'size') { l.size = act.s * Math.hypot(p.x - act.c.x, p.y - act.c.y) / act.d; clampLayer(l); snapSize(l, e.altKey); syncSize(); }
   else if (act.t === 'pinch') { const [a, b] = [...pts.values()]; if (!b) return; l.size = act.s * Math.hypot(a.x - b.x, a.y - b.y) / act.d; clampLayer(l); syncSize(); }
   else if (act.t === 'line') { const pl = paintLayer(); pl.d.set(act.base); stroke(pl, act.a, cell(p), act.v); }
   else { for (const q of e.getCoalescedEvents?.() ?? [e]) { const c = cell(pos(q)); stroke(paintLayer(), act.last, c, act.v); act.last = c; } }
   update();
 });
-const up = (e) => { if (!pts.delete(e.pointerId) || !act) return; const a = act; if (pts.size && a.t === 'pinch') { act = { t: 'none', moved: true }; return; } act = null; if (a.v) lists(); if (a.moved || a.v) commit(); };
+const up = (e) => { if (!pts.delete(e.pointerId) || !act) return; const a = act; if (guides.length) { guides = []; update(); } if (pts.size && a.t === 'pinch') { act = { t: 'none', moved: true }; return; } act = null; if (a.v) lists(); if (a.moved || a.v) commit(); };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 let wheelT;
 cv.addEventListener('wheel', (e) => { const l = S.layers[sel]; if (!l || tool !== 'move') return; e.preventDefault(); l.size *= Math.exp(-e.deltaY * 0.0012); clampLayer(l); syncSize(); update(); clearTimeout(wheelT); wheelT = setTimeout(commit, 400); }, { passive: false });
@@ -315,6 +356,10 @@ function props() {
   }
   sizeInput = live(mk('input', { type: 'range', min: Math.log(l.type === 'txt' ? .03 : .1), max: Math.log(l.type === 'txt' ? 1.2 : 6), step: .01, value: Math.log(l.size) }), (e) => { l.size = Math.exp(e.value); });
   P.append(field('Grandezza', sizeInput));
+  const al = mk('div', { className: 'align' });
+  const put = (ax, side) => () => { const [W, H] = dims(), b = box(l), half = (ax === 'x' ? b.w / W : b.h / H) / 2; l[ax] = side === 0 ? .5 : side < 0 ? half : 1 - half; update(); commit(); };
+  for (const [n, ax, side] of [['Sinistra', 'x', -1], ['Centro', 'x', 0], ['Destra', 'x', 1], ['Alto', 'y', -1], ['Metà', 'y', 0], ['Basso', 'y', 1]]) al.append(mk('button', { type: 'button', textContent: n, onclick: put(ax, side) }));
+  P.append(field('Allinea allo schermo', al, 'div'));
   if (l.type === 'txt') P.append(field('Bordo di stacco', live(mk('input', { type: 'range', min: 0, max: 6, step: 1, value: l.halo }), (e) => { l.halo = +e.value; })), field('Scritta chiara', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
   else {
     P.append(field('Quanto nero', live(mk('input', { type: 'range', min: 1, max: 255, value: l.thr }), (e) => { l.thr = +e.value; })), field('Inverti chiari e scuri', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
@@ -358,7 +403,7 @@ async function example(n) {
 let worker, jobs = new Map(), jid = 0;
 function run(kind, m, text, opts) {
   if (!worker) {
-    worker = new Worker('./worker.js', { type: 'module' });
+    worker = new Worker('./worker.js?v=3', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
@@ -409,7 +454,7 @@ $('dlFrame').onclick = guard(async () => {
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const buf = await (await fetch('lampada.bin')).arrayBuffer();
+  const buf = await (await fetch('lampada.bin?v=3')).arrayBuffer();
   const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
@@ -500,6 +545,7 @@ $('down').onchange = () => { S.down = $('down').checked; commit(); };
 $('brush').oninput = () => { brush = +$('brush').value; $('brushOut').value = brush; };
 $('light').onclick = () => { light = !light; $('light').setAttribute('aria-pressed', light); view === '3d' ? pose() : draw(); };
 $('zoom').onclick = () => { zoom = !zoom; $('zoom').setAttribute('aria-pressed', zoom); draw(); };
+$('snap').onclick = () => { snapOn = !snapOn; $('snap').setAttribute('aria-pressed', snapOn); };
 $('undo').onclick = () => travel(hist, future); $('redo').onclick = () => travel(future, hist);
 $('addImg').onclick = () => $('file').click();
 $('file').onchange = () => { const f = $('file').files[0]; if (f) addImage(f, f.name); $('file').value = ''; };

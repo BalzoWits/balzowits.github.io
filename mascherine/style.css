@@ -81,3 +81,6 @@ body.drop .view { outline: 3px dashed var(--on-shell); outline-offset: -6px; }
 .hint.tight { margin: 0 0 12px; }
 #three { border-radius: 14px; overflow: hidden; background: #d9dade; }
 #three.night { background: #17181d; }
+.align { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 4px; }
+.align button { padding: 6px 4px; font-size: 14px; }
+#props > div { color: var(--muted); font-size: 14px; margin-bottom: 12px; }

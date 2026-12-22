@@ -2,7 +2,7 @@
 import assert from 'node:assert';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import Module from '../lib/manifold.js';
-import * as G from '../geometry.js';
+import * as G from '../geometry.js?v=3';
 import { to3MF, toSTL } from '../export.js';
 const M = await Module(); M.setup();
 
@@ -64,4 +64,12 @@ const out = process.env.OUT; if (out) { mkdirSync(out, { recursive: true });
   const p = G.buildPlate(M, { f: masks.rumore, W, H });
   writeFileSync(out + '/t.3mf', to3MF([{ name: 'Schermo', parts: [{ name: 'Bianco', mesh: p.white.getMesh(), extruder: 1 }, { name: 'Nero', mesh: p.black.getMesh(), extruder: 2 }] }]));
   writeFileSync(out + '/cornice.stl', toSTL(fr.body.getMesh())); }
+// tutti i file con la stessa versione, altrimenti la cache può mescolare vecchi e nuovi
+const { readFileSync: rd8 } = await import('node:fs'), vs = new Set();
+for (const n of ['index.html', 'app.js', 'worker.js', 'geometry.js']) {
+  const t = rd8(new URL('../' + n, import.meta.url), 'utf8');
+  for (const m of t.matchAll(/\?v=(\d+)/g)) vs.add(m[1]);
+  assert.ok(!/['"](\.\/)?(app|worker|geometry|trace|export)\.js['"]|['"](style\.css|lampada\.bin)['"]/.test(t), n + ': file senza versione');
+}
+assert.equal(vs.size, 1, 'versioni diverse: ' + [...vs]);
 console.log('tutto ok');
