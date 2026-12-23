@@ -6,7 +6,7 @@
 <title>Custom Game Boy Lamp Faceplate</title>
 <meta name="description" content="Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due colori.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='2.5' fill='%23202127'/%3E%3Crect x='3.5' y='3' width='9' height='8' fill='%23ffd98a'/%3E%3Cpath d='M5 9h2V7h2V5h2v4z' fill='%23202127'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
 </head>
@@ -23,6 +23,7 @@
       <button id="open3d" type="button" aria-pressed="false" hidden>Smonta</button>
       <button id="zoom" type="button" aria-pressed="false">Ingrandisci</button>
       <div class="shells" role="group" aria-label="Colore della lampada nell'anteprima"></div>
+      <button id="langBtn" type="button"></button>
     </div>
     <div class="view" id="view">
       <canvas id="cv" tabindex="0" aria-label="Area di disegno"></canvas>
@@ -95,6 +96,6 @@
   </aside>
 </main>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </body>
 </html>

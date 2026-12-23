@@ -38,6 +38,7 @@ button:disabled { opacity: .45; cursor: default; }
 .shells { display: flex; gap: 6px; margin-left: auto; }
 .shells button { width: 30px; min-height: 30px; padding: 0; border-radius: 50%; border: 2px solid var(--on-shell); }
 .shells button[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--shell), inset 0 0 0 5px var(--on-shell); }
+.stage #langBtn { min-width: 44px; font-weight: 650; }
 .inline { display: flex; align-items: center; gap: 8px; margin: 0; }
 .inline input { width: 110px; accent-color: var(--on-shell); }
 #warn { position: absolute; top: 0; left: 0; right: 0; pointer-events: none; list-style: none; margin: 0; padding: 0; }
@@ -73,6 +74,9 @@ body.drop .view { outline: 3px dashed var(--on-shell); outline-offset: -6px; }
   .stage { padding: 12px; }
   .view { flex: none; height: min(92vw, 62vh); }
   .shells { margin-left: 0; }
+  .bar h1 { flex: 1 1 calc(100% - 60px); margin: 0; max-width: calc(100% - 60px); }
+  .stage #langBtn { order: -1; margin-left: auto; }
+  .bar h1 { order: -2; }
   .seg span { padding: 6px 10px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -2,6 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from './lib/OrbitControls.js';
 import { STLLoader } from './lib/STLLoader.js';
 import { RoomEnvironment } from './lib/RoomEnvironment.js';
+import { initI18n } from './i18n.js';
+import * as EN from './i18n-en.js';
+
+initI18n(EN); // prima di tutto: traduce anche quello che il codice scrive dopo
 
 /* ---------- Da personalizzare: colori e combinazioni ---------- */
 

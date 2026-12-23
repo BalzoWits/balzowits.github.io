@@ -6,11 +6,12 @@
 <title>Tamagotchi Mirror</title>
 <meta name="description" content="Ruota lo specchio in 3D e scegli i colori di scocca, cornice, tasti e parete.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2c7 0 12 8 12 16s-5 12-12 12S4 26 4 18 9 2 16 2Z' fill='%232f8fe0'/%3E%3Cpath d='M9 10h14v12H9z' fill='%23c42a80'/%3E%3Cpath d='M11 12h10v8H11z' fill='%23dfe7ec'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=2">
 <script src="/torna.js" defer></script>
 <script type="importmap">{"imports":{"three":"./lib/three.module.min.js"}}</script>
 </head>
 <body>
+<button id="langBtn" type="button"></button>
 <main id="stage">
   <canvas id="view" tabindex="0" aria-label="Modello 3D dello specchio. Trascina per ruotare, tocca una parte per sceglierla."></canvas>
   <p id="status" role="status">Carico il modello 3D…</p>
@@ -52,6 +53,6 @@
   <p id="toast" role="status"></p>
   <p class="credit">Modello 3D di Balzo98, licenza <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.it">CC BY-NC-SA</a>. Progetto amatoriale, non affiliato a Bandai.</p>
 </aside>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

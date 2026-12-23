@@ -1,7 +1,12 @@
-import * as G from './geometry.js?v=6';
-import { to3MF } from './export.js?v=6';
+import * as G from './geometry.js?v=7';
+import { to3MF } from './export.js?v=7';
+import { initI18n, t as tr } from './i18n.js?v=7';
+import * as EN from './i18n-en.js?v=7';
 
 const $ = (id) => document.getElementById(id);
+// cambiare lingua ricarica la pagina: prima si conserva il disegno, e se non ci sta non si ricarica
+$('langBtn').addEventListener('click', (e) => { clearTimeout(storeT); if (!keep()) { e.stopImmediatePropagation(); toast('Non riesco a conservare il disegno nel browser: usa Salva file prima di cambiare lingua.'); } });
+initI18n(EN);
 const FONTS = { 'Press Start': 'Pixel', Bebas: 'Bebas Neue', 'Black Ops': 'Black Ops One', Marker: 'Permanent Marker', Pacifico: 'Pacifico' };
 const SHELLS = { Giallo: '#f0cf2c', Rosso: '#ef4b4f', Blu: '#3d55d6', Verde: '#7cc242', Viola: '#9a6fd0', Grigio: '#c9c7c1' };
 const DARK_TEXT = '#1b1b1e';
@@ -53,7 +58,8 @@ async function fromJSON(txt) {
   return n;
 }
 let storeT;
-function store() { clearTimeout(storeT); storeT = setTimeout(() => { try { localStorage.setItem('mascherine', toJSON()); } catch { /* pieno o bloccato: pazienza */ } }, 500); }
+function keep() { try { localStorage.setItem('mascherine', toJSON()); return true; } catch { return false; /* pieno o bloccato: pazienza */ } }
+function store() { clearTimeout(storeT); storeT = setTimeout(keep, 500); }
 
 // ---------- dal progetto alla maschera
 const work = document.createElement('canvas'), wg = work.getContext('2d', { willReadFrequently: true });
@@ -339,9 +345,10 @@ function analyse(im) {
 function lists() {
   $('layers').replaceChildren(...S.layers.map((l, i) => {
     const li = document.createElement('li'); if (i === sel) li.className = 'sel';
-    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'nm', textContent: l.type === 'txt' ? l.text.replace(/\n/g, ' ') || 'Testo vuoto' : l.name });
+    const b = Object.assign(document.createElement('button'), { type: 'button', className: 'nm', textContent: l.type === 'txt' ? l.text.replace(/\n/g, ' ') || tr('Testo vuoto') : tr(l.name) });
+    b.translate = false; // è il testo dell'utente
     b.onclick = () => { sel = i; setTool('move'); lists(); draw(); };
-    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'x', textContent: 'Togli' }); x.setAttribute('aria-label', `Togli ${b.textContent}`);
+    const x = Object.assign(document.createElement('button'), { type: 'button', className: 'x', textContent: 'Togli' }); x.setAttribute('aria-label', `${tr('Togli')} ${b.textContent}`);
     x.onclick = () => removeLayer(i);
     li.append(b, x); return li;
   }).reverse());
@@ -361,7 +368,7 @@ function props() {
   const P = $('props'), l = S.layers[sel]; P.hidden = !l; P.replaceChildren(); if (!l) return;
   const live = (el, fn) => { el.addEventListener('input', () => { fn(el); update(); }); el.addEventListener('change', commit); return el; };
   if (l.type === 'txt') {
-    const t = live(mk('textarea', { rows: 2, value: l.text, maxLength: 300 }), (e) => { l.text = e.value; const n = $('layers').querySelector('.sel .nm'); if (n) n.textContent = l.text.replace(/\n/g, ' ') || 'Testo vuoto'; });
+    const t = live(mk('textarea', { rows: 2, value: l.text, maxLength: 300 }), (e) => { l.text = e.value; const n = $('layers').querySelector('.sel .nm'); if (n) n.textContent = l.text.replace(/\n/g, ' ') || tr('Testo vuoto'); });
     const s = mk('select', {}); for (const [k, v] of Object.entries(FONTS)) s.append(new Option(v, k, false, k === l.font)); live(s, (e) => { l.font = e.value; });
     P.append(field('Testo', t), field('Carattere', s));
   }
@@ -405,7 +412,7 @@ async function example(n) {
     const src = c.toDataURL(); await loadImg(src); pic('Monti', src, .5, 1);
   } else {
     pic(n === 'gatto' ? 'Gatto' : 'Razzo', await sprite(PIX[n], 4), .53, 80 / 144);
-    L.push(txt(n === 'gatto' ? 'MIAO' : 'DECOLLO', .14, 16 / 144), txt('PREMI START', .92, 8 / 144));
+    L.push(txt(tr(n === 'gatto' ? 'MIAO' : 'DECOLLO'), .14, 16 / 144), txt(tr('PREMI START'), .92, 8 / 144));
   }
   S.layers = L; S.paint = null; S.neg = false; S.grid = '160x144'; sel = -1; syncForm(); update(); commit();
 }
@@ -414,7 +421,7 @@ async function example(n) {
 let worker, jobs = new Map(), jid = 0;
 function run(kind, m, text) {
   if (!worker) {
-    worker = new Worker('./worker.js?v=6', { type: 'module' });
+    worker = new Worker('./worker.js?v=7', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
@@ -437,17 +444,17 @@ const empty = () => { if (mask.f.some((v) => v >= 128)) return false; toast('Lo 
 $('dlPlate').onclick = guard(async () => {
   if (empty()) return;
   const { white, black } = await run('plate', mask);
-  save(to3MF([{ name: 'Schermo', parts: [{ name: 'Nero', mesh: black, extruder: 1 }, { name: 'Bianco', mesh: white, extruder: 2 }], settings: SET }], { title: 'Schermo per lampada' }), 'schermo.3mf', 'model/3mf');
+  save(to3MF([{ name: tr('Schermo'), parts: [{ name: tr('Nero'), mesh: black, extruder: 1 }, { name: tr('Bianco'), mesh: white, extruder: 2 }], settings: SET }], { title: tr('Schermo per lampada') }), `${tr('schermo')}.3mf`, 'model/3mf');
 });
 $('dlFrame').onclick = guard(async () => {
-  const { body, text } = await run('frame', null, frameMask()), p = [{ name: 'Cornice', mesh: body, extruder: 1 }]; if (text) p.push({ name: 'Scritta', mesh: text, extruder: 2 });
-  save(to3MF([{ name: 'Cornice', parts: p, settings: { layer_height: '0.2', enable_support: '0' } }], { title: 'Cornice per lampada' }), 'cornice.3mf', 'model/3mf');
+  const { body, text } = await run('frame', null, frameMask()), p = [{ name: tr('Cornice'), mesh: body, extruder: 1 }]; if (text) p.push({ name: tr('Scritta'), mesh: text, extruder: 2 });
+  save(to3MF([{ name: tr('Cornice'), parts: p, settings: { layer_height: '0.2', enable_support: '0' } }], { title: tr('Cornice per lampada') }), `${tr('cornice')}.3mf`, 'model/3mf');
 });
 
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const buf = await (await fetch('lampada.bin?v=6')).arrayBuffer();
+  const buf = await (await fetch('lampada.bin?v=7')).arrayBuffer();
   const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
@@ -530,10 +537,10 @@ $('snap').onclick = () => { snapOn = !snapOn; $('snap').setAttribute('aria-press
 $('undo').onclick = () => travel(hist, future); $('redo').onclick = () => travel(future, hist);
 $('addImg').onclick = () => $('file').click();
 $('file').onchange = () => { const f = $('file').files[0]; if (f) addImage(f, f.name); $('file').value = ''; };
-$('addTxt').onclick = () => { S.layers.push({ ...txt('CIAO', .5, 16 / 144, smooth() ? 'Bebas' : 'Press Start'), halo: 3 }); sel = S.layers.length - 1; setTool('move'); lists(); update(); commit(); const t = $('props').querySelector('textarea'); t.focus(); t.select(); };
+$('addTxt').onclick = () => { S.layers.push({ ...txt(tr('CIAO'), .5, 16 / 144, smooth() ? 'Bebas' : 'Press Start'), halo: 3 }); sel = S.layers.length - 1; setTool('move'); lists(); update(); commit(); const t = $('props').querySelector('textarea'); t.focus(); t.select(); };
 $('clear').onclick = () => { S.layers = []; S.paint = null; S.neg = false; sel = -1; syncForm(); update(); commit(); toast('Svuotato. Con Annulla torna tutto.'); };
 document.querySelectorAll('[data-ex]').forEach((b) => { b.onclick = () => example(b.dataset.ex); });
-$('save').onclick = () => save(toJSON(), 'mascherina.json', 'application/json');
+$('save').onclick = () => save(toJSON(), `${tr('mascherina')}.json`, 'application/json');
 $('open').onclick = () => $('pfile').click();
 $('pfile').onchange = async () => { const f = $('pfile').files[0]; $('pfile').value = ''; if (!f) return; try { S = await fromJSON(await f.text()); sel = -1; syncForm(); update(); commit(); } catch { toast('Questo file non è un progetto salvato da qui.'); } };
 addEventListener('dragover', (e) => { e.preventDefault(); document.body.classList.add('drop'); });
@@ -560,7 +567,7 @@ function setShell(n) {
   if (view === '3d') pose();
   try { localStorage.setItem('mascherine-lampada', shell); } catch { /* storage bloccato */ }
 }
-for (const n in SHELLS) { const b = mk('button', { type: 'button', title: n, onclick: () => setShell(n) }); b.dataset.n = n; b.style.background = SHELLS[n]; b.setAttribute('aria-label', `Lampada: ${n.toLowerCase()}`); document.querySelector('.shells').append(b); }
+for (const n in SHELLS) { const b = mk('button', { type: 'button', title: n, onclick: () => setShell(n) }); b.dataset.n = n; b.style.background = SHELLS[n]; b.setAttribute('aria-label', `${tr('Lampada')}: ${tr(n).toLowerCase()}`); document.querySelector('.shells').append(b); }
 for (const [k, v] of Object.entries(FONTS)) $('ffont').append(new Option(v, k));
 
 let old = null, sh = null; try { old = localStorage.getItem('mascherine'); sh = localStorage.getItem('mascherine-lampada'); } catch { /* storage bloccato */ }

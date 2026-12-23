@@ -1,0 +1,37 @@
+// Traduzioni inglesi (la pagina è scritta in italiano). Vedi i18n.js.
+export const TEXT = {
+  "Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due colori.": 'Make a swappable screen for the console-shaped lamp: upload an image, draw pixels or type, then download the two-color 3MF.',
+  'Schermo': 'Screen', 'Vista': 'View', 'Disegno': 'Drawing', 'Luce': 'Light', 'Smonta': 'Take apart', 'Ingrandisci': 'Zoom in', "Colore della lampada nell'anteprima": 'Lamp color in the preview',
+  'Area di disegno': 'Drawing area', 'Calcolo il modello…': 'Building the model…', 'Strumento': 'Tool', 'Sposta': 'Move', 'Matita': 'Pencil', 'Gomma': 'Eraser', 'Linea': 'Line', 'Riempi': 'Fill', 'Punta': 'Tip',
+  'Calamita': 'Snap', 'Aggancia a centro, bordi e altri livelli. Alt per disattivarla al volo': 'Snaps to center, edges and other layers. Hold Alt to turn it off for a moment',
+  'Annulla': 'Undo', 'Ripeti': 'Redo', 'Ctrl+Maiusc+Z': 'Ctrl+Shift+Z', 'Immagine': 'Image', 'Testo': 'Text',
+  "Puoi anche trascinare o incollare un'immagine. L'ideale è uno screenshot da 160×144: entra pixel per pixel.": 'You can also drag in or paste an image. A 160×144 screenshot is ideal: it fits pixel for pixel.',
+  'Esempi': 'Examples', 'Gatto': 'Cat', 'Razzo': 'Rocket', 'Monti': 'Mountains', 'Svuota': 'Clear',
+  'Grana': 'Resolution', 'Pixel fini, 160×144': 'Fine pixels, 160×144', 'Pixel grossi, 80×72': 'Large pixels, 80×72', 'Liscia, per loghi e scritte': 'Smooth, for logos and lettering',
+  'Negativo: disegno luminoso su fondo nero': 'Negative: glowing drawing on black',
+  'Scarica lo schermo (.3mf)': 'Download the screen (.3mf)',
+  "Uguale all'originale: 86 × 77,6 mm, spesso 0,6 mm (3 layer da 0,2), così la luce passa. Filamento 1 nero, filamento 2 bianco. Il disegno esce specchiato perché il davanti va contro il piatto.": 'Same as the original: 86 × 77.6 mm, 0.6 mm thick (3 layers of 0.2), so light shines through. Filament 1 black, filament 2 white. The drawing comes out mirrored because the front faces the build plate.',
+  'Cambia anche la cornice': 'Change the frame too',
+  'Non serve se ne hai già una. È quella originale, con le sedi dei magneti, ma con la tua scritta.': 'Not needed if you already have one. It is the original frame, with the magnet slots, but with your own text.',
+  'Scritta': 'Text', 'Vuota = cornice liscia': 'Empty = plain frame', 'Carattere': 'Font', 'Scarica la cornice (.3mf)': 'Download the frame (.3mf)',
+  'Aggiungi una pausa prima del layer a 2,4 mm per inserire i 4 magneti da 8×2 mm.': 'Add a pause before the layer at 2.4 mm to insert the four 8×2 mm magnets.',
+  'Progetto': 'Project', 'Salva file': 'Save file', 'Apri file': 'Open file',
+  'Tutto resta nel tuo browser: le immagini non vengono caricate da nessuna parte.': 'Everything stays in your browser: images are not uploaded anywhere.',
+  'Testo vuoto': 'Empty text', 'Togli': 'Remove', 'Ritocchi a mano': 'Hand edits', 'Incollata': 'Pasted',
+  'Grandezza': 'Size', 'Allinea allo schermo': 'Align to screen', 'Sinistra': 'Left', 'Centro': 'Center', 'Destra': 'Right', 'Alto': 'Top', 'Metà': 'Middle', 'Basso': 'Bottom',
+  'Bordo di stacco': 'Outline gap', 'Scritta chiara': 'Light text', 'Quanto nero': 'Black amount', 'Inverti chiari e scuri': 'Invert light and dark', 'Retino per le foto': 'Dither for photos', 'Adatta': 'Fit', 'Riempi tutto': 'Fill all',
+  'Alcuni tratti neri sono più sottili di 0,4 mm e lo slicer potrebbe saltarli.': 'Some black strokes are thinner than 0.4 mm and the slicer may skip them.',
+  'Non riesco ad aprire questa immagine. Prova con un PNG o un JPG.': 'Could not open this image. Try a PNG or a JPG.',
+  'Il calcolo del modello non è riuscito. Riprova o semplifica il disegno.': 'The model could not be built. Try again or simplify the drawing.',
+  'Lo schermo è vuoto: aggiungi un disegno o una scritta.': 'The screen is empty: add a drawing or some text.',
+  "L'anteprima 3D non è disponibile su questo dispositivo. Il download funziona lo stesso.": 'The 3D preview is not available on this device. Downloads still work.',
+  'Svuotato. Con Annulla torna tutto.': 'Cleared. Undo brings everything back.', 'Questo file non è un progetto salvato da qui.': 'This file is not a project saved from here.',
+  'Non riesco a conservare il disegno nel browser: usa Salva file prima di cambiare lingua.': 'The drawing could not be kept in the browser: use Save file before switching language.',
+  'Lampada': 'Lamp', 'Giallo': 'Yellow', 'Rosso': 'Red', 'Blu': 'Blue', 'Verde': 'Green', 'Viola': 'Purple', 'Grigio': 'Gray',
+  // testi degli esempi e nomi nei file scaricati
+  'CIAO': 'HELLO', 'MIAO': 'MEOW', 'DECOLLO': 'LIFTOFF', 'PREMI START': 'PRESS START',
+  'Nero': 'Black', 'Bianco': 'White', 'Cornice': 'Frame', 'Schermo per lampada': 'Lamp screen', 'Cornice per lampada': 'Lamp frame', 'schermo': 'screen', 'cornice': 'frame', 'mascherina': 'faceplate',
+};
+export const PATTERNS = [
+  [/^Ci sono (\d+) pixel isolati da 0,48 mm: con l'ugello da 0,4 alcuni possono saltare\. Prova la grana 80×72 oppure l'ugello da 0,2\.$/, 'There are $1 isolated 0.48 mm pixels: with a 0.4 nozzle some may not print. Try the 80×72 resolution or a 0.2 nozzle.'],
+];
