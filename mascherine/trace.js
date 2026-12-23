@@ -78,6 +78,8 @@ export function simplifyClosed(poly, tol) {
   return a.slice(0, -1).concat(b.slice(0, -1));
 }
 
+export const simplifyOpen = (pts, tol) => dp(pts, tol);
+
 function dp(pts, tol) {
   const n = pts.length;
   if (n < 3) return pts;

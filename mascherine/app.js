@@ -1,7 +1,8 @@
-import * as G from './geometry.js?v=7';
-import { to3MF } from './export.js?v=7';
-import { initI18n, t as tr } from './i18n.js?v=7';
-import * as EN from './i18n-en.js?v=7';
+import * as G from './geometry.js?v=8';
+import { makePalette, quantize, tidy, colorName, hexRgb, oklab, dist, BLACK, WHITE, LIMIT } from './colors.js?v=8';
+import { to3MF } from './export.js?v=8';
+import { initI18n, t as tr } from './i18n.js?v=8';
+import * as EN from './i18n-en.js?v=8';
 
 const $ = (id) => document.getElementById(id);
 // cambiare lingua ricarica la pagina: prima si conserva il disegno, e se non ci sta non si ricarica
@@ -13,8 +14,10 @@ const DARK_TEXT = '#1b1b1e';
 
 // ---------- stato
 // livelli: posizione e misure in frazioni dello schermo, così la grana si può cambiare quando si vuole
-const fresh = () => ({ grid: '160x144', neg: false, layers: [], paint: null, ftext: '', ffont: 'Bebas' });
-let exploded = false, S = fresh(), sel = -1, tool = 'move', brush = 1, light = true, zoom = false, view = '2d', shell = 'Giallo';
+const fresh = () => ({ grid: '160x144', neg: false, layers: [], paint: null, ftext: '', ffont: 'Bebas', color: false, lim: LIMIT.def, pal: null, bg: 1 });
+// color: più filamenti; lim: quanti al massimo, bianco e nero compresi; pal: [{ src, col }] (0 nero, 1 bianco, poi gli altri);
+// bg: filamento di fondo. Matita e testi ricordano il numero del filamento: 1 nero e 2 bianco valgono anche in bianco e nero.
+let ink = 0, exploded = false, S = fresh(), sel = -1, tool = 'move', brush = 1, light = true, zoom = false, view = '2d', shell = 'Giallo';
 const imgs = new Map(); // dataURL -> Image
 const dims = () => S.grid.split('x').map(Number);
 const smooth = () => S.grid === '640x576';
@@ -31,13 +34,14 @@ function travel(from, to) {
 }
 function histButtons() { $('undo').disabled = !hist.length; $('redo').disabled = !future.length; }
 
-const enc = (p) => { if (!p) return null; let o = '', i = 0; while (i < p.d.length) { let j = i; while (j < p.d.length && p.d[j] === p.d[i]) j++; o += (j - i).toString(36) + 'abc'[p.d[i]].toUpperCase(); i = j; } return { W: p.W, H: p.H, r: o }; };
+const INKS = 'ABCDEFGHIJKLMNOPQ'; // A = niente, poi i filamenti
+const enc = (p) => { if (!p) return null; let o = '', i = 0; while (i < p.d.length) { let j = i; while (j < p.d.length && p.d[j] === p.d[i]) j++; o += (j - i).toString(36) + INKS[p.d[i]]; i = j; } return { W: p.W, H: p.H, r: o }; };
 const dec = (p) => {
   if (!p) return null;
-  const [ok, W, H] = [/^([0-9a-z]+[ABC])*$/.test(p.r), p.W | 0, p.H | 0];
+  const [ok, W, H] = [/^([0-9a-z]+[A-Q])*$/.test(p.r), p.W | 0, p.H | 0];
   if (!ok || W < 1 || H < 1 || W * H > 1e6) return null;
   const d = new Uint8Array(W * H); let i = 0;
-  for (const m of p.r.matchAll(/([0-9a-z]+)([ABC])/g)) { const n = parseInt(m[1], 36); d.fill('ABC'.indexOf(m[2]), i, i + n); i += n; }
+  for (const m of p.r.matchAll(/([0-9a-z]+)([A-Q])/g)) { const n = parseInt(m[1], 36); d.fill(INKS.indexOf(m[2]), i, i + n); i += n; }
   return { W, H, d };
 };
 const toJSON = () => JSON.stringify({ app: 'mascherine', v: 1, ...S, paint: enc(S.paint) });
@@ -49,8 +53,11 @@ async function fromJSON(txt) {
   n.neg = !!o.neg;
   n.ftext = String(o.ftext || '').slice(0, 28); if (FONTS[o.ffont]) n.ffont = o.ffont;
   n.paint = dec(o.paint);
+  const hex = (h) => typeof h === 'string' && /^#[0-9a-f]{6}$/i.test(h);
+  if (Array.isArray(o.pal) && o.pal.length >= LIMIT.min && o.pal.length <= LIMIT.max && o.pal.every((p) => p && hex(p.col) && (p.src === null || hex(p.src)))) n.pal = o.pal.map(({ src, col }) => ({ src, col }));
+  n.color = !!o.color && !!n.pal; n.lim = n.pal ? n.pal.length : num(o.lim, LIMIT.min, LIMIT.max, LIMIT.def) | 0; n.bg = n.pal ? num(o.bg, 0, n.lim - 1, 1) | 0 : 1;
   for (const l of o.layers.slice(0, 50)) {
-    const b = { x: num(l.x, -2, 3, .5), y: num(l.y, -2, 3, .5), size: num(l.size, .01, 8, 1), inv: !!l.inv };
+    const b = { x: num(l.x, -2, 3, .5), y: num(l.y, -2, 3, .5), size: num(l.size, .01, 8, 1), inv: !!l.inv, ...(l.ink >= 0 && l.ink < LIMIT.max && { ink: l.ink | 0 }) };
     if (l.type === 'img' && /^data:image\//.test(l.src)) n.layers.push({ type: 'img', name: String(l.name || 'Immagine'), src: l.src, ...b, thr: num(l.thr, 1, 255, 128), dither: !!l.dither });
     if (l.type === 'txt') n.layers.push({ type: 'txt', text: String(l.text || '').slice(0, 300), font: FONTS[l.font] ? l.font : 'Press Start', halo: num(l.halo, 0, 6, 0), ...b });
   }
@@ -82,11 +89,9 @@ function box(l) {
   return { x: l.x * W - w / 2, y: l.y * H - h / 2, w, h };
 }
 
-function drawLayer(l, f, W, H) {
-  work.width = W; work.height = H;
-  const b = box(l);
-  if (l.type === 'txt') {
-    const t = textBox(l, H), crisp = !smooth();
+function drawText(l, W, H) { // ritorna una funzione: spessore del bordo -> pixel RGBA
+    const b = box(l), t = textBox(l, H), crisp = !smooth();
+    work.width = W; work.height = H;
     wg.font = `${t.px}px "${l.font}"`; wg.textBaseline = 'alphabetic'; wg.fillStyle = '#000'; wg.strokeStyle = '#000'; wg.lineJoin = 'round';
     const pass = (halo) => {
       wg.clearRect(0, 0, W, H);
@@ -98,12 +103,12 @@ function drawLayer(l, f, W, H) {
       });
       return wg.getImageData(0, 0, W, H).data;
     };
-    if (l.halo) { const d = pass(l.halo * 2 * W / 160); for (let i = 0; i < f.length; i++) { const a = d[4 * i + 3]; f[i] = l.inv ? Math.max(f[i], a) : Math.min(f[i], 255 - a); } }
-    const d = pass(0);
-    for (let i = 0; i < f.length; i++) { const a = d[4 * i + 3]; f[i] = l.inv ? Math.min(f[i], 255 - a) : Math.max(f[i], a); }
-    return;
-  }
-  const im = imgs.get(l.src);
+    return pass;
+}
+// l'immagine del livello sulla griglia, con q×q punti per ogni pixel
+function drawImg(l, W, H, q = 1) {
+  const im = imgs.get(l.src), g = box(l), b = { x: g.x * q, y: g.y * q, w: g.w * q, h: g.h * q }, R = smooth() ? (v) => v : (v) => Math.round(v / q) * q;
+  work.width = W * q; work.height = H * q;
   let src = im, w = im.width, h = im.height;
   // riduzioni forti a metà per volta, altrimenti il browser salta dei pixel
   while (w > b.w * 2.01 && h > b.h * 2.01) {
@@ -111,9 +116,18 @@ function drawLayer(l, f, W, H) {
     c.getContext('2d').drawImage(src, 0, 0, w, h, 0, 0, c.width, c.height); src = c; w = c.width; h = c.height;
   }
   wg.imageSmoothingEnabled = b.w < im.width || smooth(); wg.imageSmoothingQuality = 'high';
-  const x = smooth() ? b.x : Math.round(b.x), y = smooth() ? b.y : Math.round(b.y);
-  wg.drawImage(src, 0, 0, w, h, x, y, Math.max(1, smooth() ? b.w : Math.round(b.w)), Math.max(1, smooth() ? b.h : Math.round(b.h)));
-  const d = wg.getImageData(0, 0, W, H).data, n = W * H, g = new Float32Array(n);
+  wg.drawImage(src, 0, 0, w, h, R(b.x), R(b.y), Math.max(1, R(b.w)), Math.max(1, R(b.h)));
+  return wg.getImageData(0, 0, W * q, H * q).data;
+}
+function drawLayer(l, f, W, H) {
+  if (l.type === 'txt') {
+    const pass = drawText(l, W, H);
+    if (l.halo) { const d = pass(l.halo * 2 * W / 160); for (let i = 0; i < f.length; i++) { const a = d[4 * i + 3]; f[i] = l.inv ? Math.max(f[i], a) : Math.min(f[i], 255 - a); } }
+    const d = pass(0);
+    for (let i = 0; i < f.length; i++) { const a = d[4 * i + 3]; f[i] = l.inv ? Math.min(f[i], 255 - a) : Math.max(f[i], a); }
+    return;
+  }
+  const d = drawImg(l, W, H), n = W * H, g = new Float32Array(n);
   for (let i = 0; i < n; i++) {
     const a = d[4 * i + 3] / 255; let L = lum(d, 4 * i); if (l.inv) L = 255 - L;
     g[i] = L * a + 255 * (1 - a);
@@ -129,14 +143,83 @@ function drawLayer(l, f, W, H) {
 }
 const lum = (d, i) => 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
 
+// ---------- colori
+const textInk = (l) => Math.min(l.ink ?? (l.inv ? 1 : 0), S.pal.length - 1);
+const isDark = (hex) => oklab(hexRgb(hex))[0] < .6;
+function colorLayer(l, f, W, H) {
+  if (l.type === 'txt') {
+    const pass = drawText(l, W, H), k = textInk(l), halo = k === S.bg ? (S.bg ? 0 : 1) : S.bg;
+    if (l.halo) { const d = pass(l.halo * 2 * W / 160); for (let i = 0; i < f.length; i++) if (d[4 * i + 3] >= 128) f[i] = halo; }
+    const d = pass(0); for (let i = 0; i < f.length; i++) if (d[4 * i + 3] >= 128) f[i] = k;
+    return;
+  }
+  // immagini più fitte della griglia: 3×3 punti per pixel e vince il colore più presente
+  const q = !smooth() && box(l).w * 1.3 < imgs.get(l.src).width ? 3 : 1, v = quantize(drawImg(l, W, H, q), W, H, q, S.pal, l.dither && !smooth());
+  for (let i = 0; i < f.length; i++) if (v[i] !== 255) f[i] = v[i];
+}
+// Rifà la tavolozza (immagini o limite cambiati) e riporta matita, testi e fondo sul filamento più simile.
+function repal() {
+  if (!S.color) return;
+  const N = 128, px = [];
+  for (const l of S.layers) if (l.type === 'img') { const im = imgs.get(l.src), k = Math.min(1, N / Math.max(im.width, im.height)); work.width = Math.max(1, im.width * k | 0); work.height = Math.max(1, im.height * k | 0); wg.imageSmoothingEnabled = false; wg.drawImage(im, 0, 0, work.width, work.height); px.push(wg.getImageData(0, 0, work.width, work.height).data); }
+  const all = new Uint8ClampedArray(px.reduce((n, d) => n + d.length, 0)); let at = 0; for (const d of px) { all.set(d, at); at += d.length; }
+  const old = S.pal, dark0 = !old || isDark(old[0].col);
+  const needBlack = dark0 && (S.bg === 0 || S.layers.some((l) => l.type === 'txt' && (l.ink ?? (l.inv ? 1 : 0)) === 0) || !!S.paint?.d.some((v) => v === 1));
+  S.pal = makePalette(all, S.lim, { needBlack, old: old || [] });
+  if (old) {
+    const lab = (h) => oklab(hexRgb(h)), L = S.pal.map((p) => lab(p.col)), to = old.map((o, i) => { if (i === 1) return 1; const c = lab(o.col); return L.reduce((m, q, j) => (dist(q, c) < dist(L[m], c) ? j : m), 0); });
+    const go = (i) => to[Math.min(i, to.length - 1)];
+    for (const l of S.layers) if (l.type === 'txt' && l.ink != null) l.ink = go(l.ink);
+    if (S.paint) S.paint = { ...S.paint, d: S.paint.d.map((v) => (v ? go(v - 1) + 1 : 0)) };
+    S.bg = go(S.bg); ink = go(ink);
+  }
+  ink = Math.min(ink, S.pal.length - 1);
+}
+function setLimit(n) { n = Math.max(LIMIT.min, Math.min(LIMIT.max, Math.round(n) || LIMIT.def)); if (n === S.lim) { $('lim').value = n; return; } S.lim = n; repal(); syncForm(); update(); commit(); }
+// nomi per i filamenti; se due hanno lo stesso nome si numerano
+function inkNames() { const seen = {}; const n = S.pal.map((p) => colorName(p.col)); return n.map((k) => { const many = n.filter((q) => q === k).length > 1; seen[k] = (seen[k] || 0) + 1; return tr(k) + (many ? ` ${seen[k]}` : ''); }); }
+let usedKey = '';
+function palette() {
+  $('colorBox').hidden = !S.color; $('negBox').hidden = $('filBN').hidden = S.color; $('filCol').hidden = !S.color; inkBar(); if (!S.color) return;
+  $('lim').value = S.lim; $('limDown').disabled = S.lim <= LIMIT.min; $('limUp').disabled = S.lim >= LIMIT.max;
+  const names = inkNames();
+  $('pal').replaceChildren(...S.pal.map((p, i) => {
+    const li = mk('li'), c = mk('input', { type: 'color', value: p.col }), num = mk('b', { textContent: i + 1 }), n = mk('span', { className: 'cn', textContent: names[i] }), u = mk('span', { className: 'un', textContent: 'non usato' });
+    c.setAttribute('aria-label', `${tr('Filamento')} ${i + 1}`); n.translate = false;
+    c.oninput = () => { S.pal = S.pal.map((q, j) => (j === i ? { ...q, col: c.value } : q)); n.textContent = inkNames()[i]; inkBar(); update(); };
+    c.onchange = () => { palette(); props(); commit(); };
+    li.append(num, c, n, u); return li;
+  }));
+  $('bg').replaceChildren(...S.pal.map((p, i) => new Option(names[i], i, false, i === S.bg))); $('bg').translate = false;
+  usedKey = ''; markUsed();
+}
+function markUsed() {
+  if (!S.color || !mask?.colors) return;
+  const u = new Set(mask.f); u.add(S.bg); const k = [...u].sort().join(); if (k === usedKey) return; usedKey = k;
+  [...$('pal').children].forEach((li, i) => li.classList.toggle('off', !u.has(i)));
+}
+// colori della matita, nella barra degli strumenti
+function inkBar() {
+  const B = $('inks'); B.hidden = !S.color || tool === 'move' || tool === 'erase'; if (B.hidden) return;
+  const names = inkNames();
+  B.replaceChildren(...S.pal.map((p, i) => { const b = mk('button', { type: 'button', title: names[i], onclick: () => { ink = i; inkBar(); } }); b.style.background = p.col; b.setAttribute('aria-label', names[i]); b.setAttribute('aria-pressed', i === ink); return b; }));
+}
+
 let mask;
 function render() {
+  if (S.color) {
+    const [W, H] = dims(); let f = new Uint8Array(W * H).fill(S.bg); const top = S.pal.length - 1, p = S.paint;
+    for (const l of S.layers) colorLayer(l, f, W, H);
+    if (smooth()) f = tidy(f, W, H);
+    if (p) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = p.d[(y * p.H / H | 0) * p.W + (x * p.W / W | 0)]; if (v) f[y * W + x] = Math.min(v - 1, top); }
+    mask = { f, W, H, smooth: smooth(), colors: true, bg: S.bg }; markUsed(); return;
+  }
   const [W, H] = dims(), f = new Uint8Array(W * H);
   for (const l of S.layers) drawLayer(l, f, W, H);
   if (S.neg) for (let i = 0; i < f.length; i++) f[i] = 255 - f[i];
   const p = S.paint;
   if (p) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const v = p.d[(y * p.H / H | 0) * p.W + (x * p.W / W | 0)]; if (v) f[y * W + x] = v === 1 ? 255 : 0;
+    const v = p.d[(y * p.H / H | 0) * p.W + (x * p.W / W | 0)]; if (v) f[y * W + x] = v === 1 || (v > 2 && S.pal && isDark(S.pal[Math.min(v - 1, S.pal.length - 1)].col)) ? 255 : 0;
   }
   if (!smooth()) for (let i = 0; i < f.length; i++) f[i] = f[i] >= 128 ? 255 : 0;
   mask = { f, W, H, smooth: smooth() };
@@ -163,14 +246,17 @@ function draw() {
   } else { cg.fillStyle = '#17181c'; cg.fillRect(R.x - k, R.y - k, R.w + 2 * k, R.h + 2 * k); }
   const { f, W, H } = mask, im = sg.createImageData(W, H);
   scr.width = W; scr.height = H;
-  for (let i = 0; i < f.length; i++) { im.data[4 * i] = 20; im.data[4 * i + 1] = 19; im.data[4 * i + 2] = 22; im.data[4 * i + 3] = mask.smooth ? Math.max(0, Math.min(255, (f[i] - 112) * 8)) : f[i]; }
+  if (mask.colors) {
+    const C = S.pal.map((p) => hexRgb(p.col)); for (let i = 0; i < f.length; i++) { const c = C[f[i]]; im.data[4 * i] = c[0]; im.data[4 * i + 1] = c[1]; im.data[4 * i + 2] = c[2]; im.data[4 * i + 3] = 255; }
+  } else for (let i = 0; i < f.length; i++) { im.data[4 * i] = 20; im.data[4 * i + 1] = 19; im.data[4 * i + 2] = 22; im.data[4 * i + 3] = mask.smooth ? Math.max(0, Math.min(255, (f[i] - 112) * 8)) : f[i]; }
   sg.putImageData(im, 0, 0);
   if (light) {
     const g = cg.createRadialGradient(R.x + R.w / 2, R.y + R.h / 2, 0, R.x + R.w / 2, R.y + R.h / 2, R.w * .7);
-    g.addColorStop(0, '#fffbe9'); g.addColorStop(.5, '#ffe9ae'); g.addColorStop(1, '#f6c560'); cg.fillStyle = g;
+    const st = mask.colors ? ['#ffffff', '#fff6e0', '#fbe3b4'] : ['#fffbe9', '#ffe9ae', '#f6c560']; // a colori la luce è più chiara, per non falsarli
+    st.forEach((c, i) => g.addColorStop(i / 2, c)); cg.fillStyle = g;
   } else cg.fillStyle = '#e4e3dd';
   cg.fillRect(R.x, R.y, R.w, R.h);
-  cg.imageSmoothingEnabled = mask.smooth; cg.save(); cg.beginPath(); cg.rect(R.x, R.y, R.w, R.h); cg.clip(); const o = mask.smooth ? 1.5 : 0; cg.drawImage(scr, R.x - o, R.y - o, R.w + 2 * o, R.h + 2 * o); cg.restore();
+  cg.imageSmoothingEnabled = mask.smooth; cg.save(); cg.beginPath(); cg.rect(R.x, R.y, R.w, R.h); cg.clip(); if (mask.colors) cg.globalCompositeOperation = 'multiply'; const o = mask.smooth ? 1.5 : 0; cg.drawImage(scr, R.x - o, R.y - o, R.w + 2 * o, R.h + 2 * o); cg.restore();
   if (guides.length) {
     cg.save(); cg.strokeStyle = '#00b3ff'; cg.lineWidth = 1.5 * dpr; cg.beginPath();
     for (const [ax, t] of guides) { if (ax === 'x') { const x = R.x + t * R.w; cg.moveTo(x, R.y - 14 * dpr); cg.lineTo(x, R.y + R.h + 14 * dpr); } else { const y = R.y + t * R.h; cg.moveTo(R.x - 14 * dpr, y); cg.lineTo(R.x + R.w + 14 * dpr, y); } }
@@ -207,6 +293,10 @@ function update() {
 }
 function warnings() {
   const { f, W, H } = mask, out = [];
+  if (mask.colors) {
+    if (!mask.smooth && W === 160) { const n = G.lonely(f, W, H, true); if (n > 40) out.push(`Ci sono ${n} pixel isolati da 0,48 mm: con l'ugello da 0,4 alcuni possono saltare. Prova la grana 80×72 oppure l'ugello da 0,2.`); }
+    $('warn').replaceChildren(...out.map((t) => mk('li', { textContent: t }))); return;
+  }
   if (!f.some((v) => v >= 128)) { $('warn').replaceChildren(); return; }
   if (!mask.smooth && W === 160) { const n = G.lonely(f, W, H); if (n > 40) out.push(`Ci sono ${n} pixel isolati da 0,48 mm: con l'ugello da 0,4 alcuni possono saltare. Prova la grana 80×72 oppure l'ugello da 0,2.`); }
   if (mask.smooth && G.thinShare(f, W, H, 1) > 0.04) out.push('Alcuni tratti neri sono più sottili di 0,4 mm e lo slicer potrebbe saltarli.');
@@ -267,10 +357,10 @@ function dab(p, cx, cy, v) {
 function stroke(p, [x0, y0], [x1, y1], v) { const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0), 1); for (let i = 0; i <= n; i++) dab(p, Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), v); }
 function flood([x, y]) {
   const { f, W, H } = mask; if (x < 0 || y < 0 || x >= W || y >= H) return false;
-  const on = f[y * W + x] >= 128, p = paintLayer(), v = on ? 2 : 1, seen = new Uint8Array(W * H), st = [y * W + x]; seen[st[0]] = 1;
+  const col = mask.colors, c0 = f[y * W + x], on = c0 >= 128, same = col ? (j) => f[j] === c0 : (j) => (f[j] >= 128) === on, p = paintLayer(), v = col ? ink + 1 : on ? 2 : 1, seen = new Uint8Array(W * H), st = [y * W + x]; seen[st[0]] = 1;
   while (st.length) {
     const i = st.pop(), a = i % W; p.d[i] = v;
-    for (const j of [a ? i - 1 : -1, a < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && !seen[j] && (f[j] >= 128) === on) { seen[j] = 1; st.push(j); }
+    for (const j of [a ? i - 1 : -1, a < W - 1 ? i + 1 : -1, i - W, i + W]) if (j >= 0 && j < W * H && !seen[j] && same(j)) { seen[j] = 1; st.push(j); }
   }
   return true;
 }
@@ -289,7 +379,7 @@ cv.addEventListener('pointerdown', (e) => {
   }
   const c = cell(p);
   if (tool === 'fill') { if (flood(c)) { lists(); update(); commit(); } return; }
-  const pl = paintLayer(), v = tool === 'erase' ? 2 : 1;
+  const pl = paintLayer(), v = tool === 'erase' ? (S.color ? S.bg + 1 : 2) : S.color ? ink + 1 : 1;
   act = { t: tool, a: c, last: c, v, base: tool === 'line' ? pl.d.slice() : null };
   stroke(pl, c, c, v); update();
 });
@@ -325,7 +415,7 @@ async function addImage(blob, name = 'Immagine') {
     const svg = /svg/.test(blob.type), k = svg ? 1200 / Math.max(im.width, im.height) : Math.min(1, 1200 / Math.max(im.width, im.height));
     if (k !== 1 || svg) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k)); const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(im, 0, 0, c.width, c.height); imgs.delete(src); src = c.toDataURL('image/png'); im = await loadImg(src); }
     const a = analyse(im);
-    S.layers.push({ type: 'img', name, src, x: .5, y: .5, size: 1, ...a, dither: false }); sel = S.layers.length - 1;
+    S.layers.push({ type: 'img', name, src, x: .5, y: .5, size: 1, ...a, dither: false }); sel = S.layers.length - 1; if (S.color) { repal(); palette(); }
     setTool('move'); lists(); update(); commit();
   } catch { toast('Non riesco ad aprire questa immagine. Prova con un PNG o un JPG.'); }
 }
@@ -359,7 +449,7 @@ function lists() {
   }
   props();
 }
-function removeLayer(i) { S.layers.splice(i, 1); sel = -1; lists(); update(); commit(); }
+function removeLayer(i) { const [l] = S.layers.splice(i, 1); sel = -1; if (S.color && l.type === 'img') { repal(); palette(); } lists(); update(); commit(); }
 function field(label, input, wrap = 'label') { const l = document.createElement(wrap); if (input.type === 'checkbox') { l.className = 'chk'; l.append(input, ' ' + label); } else l.append(label, input); return l; }
 const mk = (tag, o) => Object.assign(document.createElement(tag), o);
 let sizeInput;
@@ -378,9 +468,15 @@ function props() {
   const put = (ax, side) => () => { const [W, H] = dims(), b = box(l), half = (ax === 'x' ? b.w / W : b.h / H) / 2; l[ax] = side === 0 ? .5 : side < 0 ? half : 1 - half; update(); commit(); };
   for (const [n, ax, side] of [['Sinistra', 'x', -1], ['Centro', 'x', 0], ['Destra', 'x', 1], ['Alto', 'y', -1], ['Metà', 'y', 0], ['Basso', 'y', 1]]) al.append(mk('button', { type: 'button', textContent: n, onclick: put(ax, side) }));
   P.append(field('Allinea allo schermo', al, 'div'));
-  if (l.type === 'txt') P.append(field('Bordo di stacco', live(mk('input', { type: 'range', min: 0, max: 6, step: 1, value: l.halo }), (e) => { l.halo = +e.value; })), field('Scritta chiara', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
-  else {
-    P.append(field('Quanto nero', live(mk('input', { type: 'range', min: 1, max: 255, value: l.thr }), (e) => { l.thr = +e.value; })), field('Inverti chiari e scuri', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
+  if (l.type === 'txt' && S.color) {
+    const c = mk('div', { className: 'inks' }), names = inkNames();
+    c.append(...S.pal.map((p, i) => { const b = mk('button', { type: 'button', title: names[i], onclick: () => { l.ink = i; [...c.children].forEach((q, j) => q.setAttribute('aria-pressed', j === i)); update(); commit(); } }); b.style.background = p.col; b.setAttribute('aria-label', names[i]); b.setAttribute('aria-pressed', i === textInk(l)); return b; }));
+    P.append(field('Colore', c, 'div'));
+  }
+  if (l.type === 'txt') P.append(field('Bordo di stacco', live(mk('input', { type: 'range', min: 0, max: 6, step: 1, value: l.halo }), (e) => { l.halo = +e.value; })));
+  if (l.type === 'txt' && !S.color) P.append(field('Scritta chiara', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
+  if (l.type === 'img') {
+    if (!S.color) P.append(field('Quanto nero', live(mk('input', { type: 'range', min: 1, max: 255, value: l.thr }), (e) => { l.thr = +e.value; })), field('Inverti chiari e scuri', live(mk('input', { type: 'checkbox', checked: l.inv }), (e) => { l.inv = e.checked; })));
     if (!smooth()) P.append(field('Retino per le foto', live(mk('input', { type: 'checkbox', checked: l.dither }), (e) => { l.dither = e.checked; })));
     const im = imgs.get(l.src), [W, H] = dims(), box2 = mk('div', { className: 'two' });
     const go = (s) => () => { l.x = l.y = .5; l.size = s; syncSize(); update(); commit(); };
@@ -398,7 +494,15 @@ async function sprite(rows, k) { const c = mk('canvas', { width: rows[0].length 
 const txt = (text, y, size, font = 'Press Start') => ({ type: 'txt', text, font, size, halo: 0, inv: false, x: .5, y });
 async function example(n) {
   const L = [], pic = (name, src, y, size) => L.push({ type: 'img', name, src, x: .5, y, size, thr: 128, inv: false, dither: false });
-  if (n === 'monti') {
+  if (n === 'tramonto') {
+    const c = mk('canvas', { width: 160, height: 144 }), g = c.getContext('2d'), R = (h, x, y, w, k) => { g.fillStyle = h; g.fillRect(x, y, w, k); };
+    R('#f07c1b', 0, 0, 160, 144);
+    for (let y = -34; y < 35; y++) { const w = Math.round(Math.sqrt(34.5 ** 2 - y * y)); if (y < 8 || (y - 8) % 7 > 1) R('#f5c400', 80 - w, 66 + y, 2 * w, 1); } // sole a fasce
+    for (const [x, y, w] of [[10, 22, 30], [18, 19, 14], [112, 34, 38], [122, 31, 16], [4, 52, 20]]) R('#ffffff', x, y, w, 3);
+    for (let x = 0; x < 160; x++) { const t = Math.round(104 - 9 * Math.sin(x / 19) - 5 * Math.sin(x / 7 + 1)); R('#141416', x, t, 1, 144 - t); }
+    R('#141416', 124, 62, 4, 50); for (const [x, y, w] of [[108, 58, 16], [104, 61, 8], [128, 57, 18], [140, 60, 9], [114, 53, 12], [126, 51, 14], [120, 56, 12]]) R('#141416', x, y, w, 4); // palma
+    const src = c.toDataURL(); await loadImg(src); pic('Tramonto', src, .5, 1);
+  } else if (n === 'monti') {
     const c = mk('canvas', { width: 160, height: 144 }), g = c.getContext('2d'), peak = (x, cx, top, k) => top + Math.abs(x - cx) * k + (Math.floor(x / 3) * 7 % 3);
     for (let x = 0; x < 160; x++) {
       const a = peak(x, 104, 44, .95), b = peak(x, 46, 66, .8), t = Math.round(Math.min(a, b, 108)), [cx, top] = a < b ? [104, 44] : [46, 66];
@@ -414,14 +518,14 @@ async function example(n) {
     pic(n === 'gatto' ? 'Gatto' : 'Razzo', await sprite(PIX[n], 4), .53, 80 / 144);
     L.push(txt(tr(n === 'gatto' ? 'MIAO' : 'DECOLLO'), .14, 16 / 144), txt(tr('PREMI START'), .92, 8 / 144));
   }
-  S.layers = L; S.paint = null; S.neg = false; S.grid = '160x144'; sel = -1; syncForm(); update(); commit();
+  S.layers = L; S.paint = null; S.neg = false; S.grid = '160x144'; sel = -1; S.color = n === 'tramonto'; S.bg = 1; S.pal = null; ink = 0; repal(); syncForm(); update(); commit();
 }
 
 // ---------- calcolo 3D e download
 let worker, jobs = new Map(), jid = 0;
 function run(kind, m, text) {
   if (!worker) {
-    worker = new Worker('./worker.js?v=7', { type: 'module' });
+    worker = new Worker('./worker.js?v=8', { type: 'module' });
     worker.onmessage = ({ data }) => { const j = jobs.get(data.id); jobs.delete(data.id); busy(); data.error ? j.no(new Error(data.error)) : j.ok(data.out); };
     worker.onerror = () => { for (const j of jobs.values()) j.no(new Error('worker')); jobs.clear(); worker = null; busy(); };
   }
@@ -440,9 +544,13 @@ function frameMask() {
 function save(data, name, type = 'application/octet-stream') { const a = mk('a', { href: URL.createObjectURL(new Blob([data], { type })), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
 const guard = (fn) => async () => { try { render(); await fn(); } catch (e) { console.error(e); toast('Il calcolo del modello non è riuscito. Riprova o semplifica il disegno.'); } };
 const SET = { layer_height: '0.2', wall_loops: '2', sparse_infill_density: '100%', enable_support: '0' };
-const empty = () => { if (mask.f.some((v) => v >= 128)) return false; toast('Lo schermo è vuoto: aggiungi un disegno o una scritta.'); return true; };
+const empty = () => { if (mask.f.some(mask.colors ? (v) => v !== mask.bg : (v) => v >= 128)) return false; toast('Lo schermo è vuoto: aggiungi un disegno o una scritta.'); return true; };
 $('dlPlate').onclick = guard(async () => {
   if (empty()) return;
+  if (mask.colors) { // il numero del filamento è quello della tavolozza
+    const r = await run('colors', mask), names = inkNames(), parts = Object.keys(r).map(Number).sort((a, b) => a - b).map((k) => ({ name: names[k], mesh: r[k], extruder: k + 1 }));
+    save(to3MF([{ name: tr('Schermo'), parts, settings: SET }], { title: tr('Schermo per lampada') }), `${tr('schermo')}.3mf`, 'model/3mf'); return;
+  }
   const { white, black } = await run('plate', mask);
   save(to3MF([{ name: tr('Schermo'), parts: [{ name: tr('Nero'), mesh: black, extruder: 1 }, { name: tr('Bianco'), mesh: white, extruder: 2 }], settings: SET }], { title: tr('Schermo per lampada') }), `${tr('schermo')}.3mf`, 'model/3mf');
 });
@@ -454,7 +562,7 @@ $('dlFrame').onclick = guard(async () => {
 let T3 = null, seq = 0;
 async function init3d() {
   const THREE = await import('three'), { OrbitControls } = await import('./lib/OrbitControls.js');
-  const buf = await (await fetch('lampada.bin?v=7')).arrayBuffer();
+  const buf = await (await fetch('lampada.bin?v=8')).arrayBuffer();
   const el = $('three'), r = new THREE.WebGLRenderer({ antialias: true, alpha: true }); r.setPixelRatio(Math.min(2, devicePixelRatio || 1)); r.domElement.style.cssText = 'width:100%;height:100%;display:block'; el.append(r.domElement);
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(30, 1, 10, 4000);
   const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 2.2), sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-80, 120, 200); scene.add(hemi, sun);
@@ -486,15 +594,16 @@ async function init3d() {
   return { THREE, group, magnets, lamp, hemi, sun, mesh, paint, fit };
 }
 async function show3d() {
-  const n = ++seq;
+  const n = ++seq, pal = mask.colors ? S.pal : null;
   try {
     T3 ||= await init3d();
-    const [p, f] = await Promise.all([run('plate', mask), run('frame', null, frameMask())]), r = { ...p, ...f };
+    const [p, f] = await Promise.all([run(mask.colors ? 'colors' : 'plate', mask), run('frame', null, frameMask())]), r = { ...p, ...f };
     if (n !== seq) return;
-    const { group, mesh } = T3; for (const c of [...group.children]) { c.geometry.dispose(); c.material.dispose(); group.remove(c); }
+    const { THREE, group, mesh } = T3; for (const c of [...group.children]) { c.geometry.dispose(); c.material.dispose(); group.remove(c); }
     const py = G.WIN.cy, fz = G.PLATE.T;
     const add = (m, color, y, z, layer, glow) => { if (m) { const o = mesh(m, color, glow); if (m === r.body) o.material.name = 'cornice'; o.position.set(0, y, z); o.userData = { z, layer }; group.add(o); } };
     // lo schermo esce girato per la stampa: qui torna col davanti in su
+    if (pal) for (const k in p) { const c = pal[k].col; add(p[k], c, py, fz, 1, true); group.children.at(-1).material.emissive.set(c).multiply(new THREE.Color(0xffdf9a)); }
     add(r.white, 0xf4f2ea, py, fz, 1, true); add(r.black, 0x141418, py, fz, 1);
     for (const o of group.children) o.rotation.y = Math.PI;
     add(r.body, 0x24252b, 0, fz, 2); add(r.text, 0xeeeeea, 0, fz, 2);
@@ -517,10 +626,10 @@ function pose() {
 }
 
 // ---------- comandi
-function setTool(t) { tool = t; document.querySelector(`input[name=tool][value=${t}]`).checked = true; $('brushBox').hidden = t === 'move' || t === 'fill'; cv.style.cursor = t === 'move' ? 'default' : 'crosshair'; if (mask && view === '2d') draw(); }
+function setTool(t) { tool = t; document.querySelector(`input[name=tool][value=${t}]`).checked = true; $('brushBox').hidden = t === 'move' || t === 'fill'; inkBar(); $('snap').hidden = t !== 'move'; cv.style.cursor = t === 'move' ? 'default' : 'crosshair'; if (mask && view === '2d') draw(); }
 function syncForm() {
   for (const id of ['grid', 'ftext', 'ffont']) $(id).value = S[id];
-  $('neg').checked = S.neg;
+  $('neg').checked = S.neg; document.querySelector(`input[name=color][value="${S.color ? 1 : 0}"]`).checked = true; palette();
   lists();
 }
 document.querySelectorAll('input[name=tool]').forEach((r) => { r.onchange = () => setTool(r.value); });
@@ -529,6 +638,9 @@ $('open3d').onclick = () => { exploded = !exploded; $('open3d').setAttribute('ar
 $('ftext').oninput = () => { S.ftext = $('ftext').value; update(); }; $('ftext').onchange = commit;
 $('ffont').onchange = () => { S.ffont = $('ffont').value; update(); commit(); };
 $('grid').onchange = () => { S.grid = $('grid').value; lists(); update(); commit(); };
+document.querySelectorAll('input[name=color]').forEach((q) => { q.onchange = () => { S.color = q.value === '1'; repal(); syncForm(); update(); commit(); }; });
+$('lim').onchange = () => setLimit($('lim').value); $('limDown').onclick = () => setLimit(S.lim - 1); $('limUp').onclick = () => setLimit(S.lim + 1);
+$('bg').onchange = () => { S.bg = +$('bg').value; update(); commit(); };
 $('neg').onchange = () => { S.neg = $('neg').checked; update(); commit(); };
 $('brush').oninput = () => { brush = +$('brush').value; $('brushOut').value = brush; };
 $('light').onclick = () => { light = !light; $('light').setAttribute('aria-pressed', light); view === '3d' ? pose() : draw(); };
@@ -538,7 +650,7 @@ $('undo').onclick = () => travel(hist, future); $('redo').onclick = () => travel
 $('addImg').onclick = () => $('file').click();
 $('file').onchange = () => { const f = $('file').files[0]; if (f) addImage(f, f.name); $('file').value = ''; };
 $('addTxt').onclick = () => { S.layers.push({ ...txt(tr('CIAO'), .5, 16 / 144, smooth() ? 'Bebas' : 'Press Start'), halo: 3 }); sel = S.layers.length - 1; setTool('move'); lists(); update(); commit(); const t = $('props').querySelector('textarea'); t.focus(); t.select(); };
-$('clear').onclick = () => { S.layers = []; S.paint = null; S.neg = false; sel = -1; syncForm(); update(); commit(); toast('Svuotato. Con Annulla torna tutto.'); };
+$('clear').onclick = () => { S.layers = []; S.paint = null; S.neg = false; S.bg = 1; sel = -1; repal(); syncForm(); update(); commit(); toast('Svuotato. Con Annulla torna tutto.'); };
 document.querySelectorAll('[data-ex]').forEach((b) => { b.onclick = () => example(b.dataset.ex); });
 $('save').onclick = () => save(toJSON(), `${tr('mascherina')}.json`, 'application/json');
 $('open').onclick = () => $('pfile').click();

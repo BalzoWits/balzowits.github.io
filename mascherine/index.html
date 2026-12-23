@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Custom Game Boy Lamp Faceplate</title>
-<meta name="description" content="Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due colori.">
+<meta name="description" content="Crea lo schermo intercambiabile della lampada a forma di console: carica un'immagine, disegna a pixel o scrivi, poi scarica il 3MF a due o più colori.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1' y='1' width='14' height='14' rx='2.5' fill='%23202127'/%3E%3Crect x='3.5' y='3' width='9' height='8' fill='%23ffd98a'/%3E%3Cpath d='M5 9h2V7h2V5h2v4z' fill='%23202127'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="style.css?v=7">
+<link rel="stylesheet" href="style.css?v=8">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.js" } }</script>
 </head>
@@ -40,6 +40,7 @@
         <label title="G"><input type="radio" name="tool" value="fill"><span>Riempi</span></label>
       </div>
       <label class="inline" id="brushBox" hidden>Punta <input id="brush" type="range" min="1" max="12" value="1"><output id="brushOut">1</output></label>
+      <div class="inks" id="inks" role="group" aria-label="Colore della matita" hidden></div>
       <button id="snap" type="button" aria-pressed="true" title="Aggancia a centro, bordi e altri livelli. Alt per disattivarla al volo">Calamita</button>
       <span class="grow"></span>
       <button id="undo" type="button" title="Ctrl+Z">Annulla</button>
@@ -56,7 +57,21 @@
       <input id="file" type="file" accept="image/*,.svg" hidden>
       <p class="hint">Puoi anche trascinare o incollare un'immagine. L'ideale è uno screenshot da 160×144: entra pixel per pixel.</p>
       <ul id="layers"></ul>
-      <div class="links"><span>Esempi</span><button type="button" data-ex="gatto">Gatto</button><button type="button" data-ex="razzo">Razzo</button><button type="button" data-ex="monti">Monti</button><button type="button" id="clear">Svuota</button></div>
+      <div class="links"><span>Esempi</span><button type="button" data-ex="gatto">Gatto</button><button type="button" data-ex="razzo">Razzo</button><button type="button" data-ex="monti">Monti</button><button type="button" data-ex="tramonto">Tramonto</button><button type="button" id="clear">Svuota</button></div>
+    </section>
+
+    <section>
+      <h2>Colori</h2>
+      <div class="seg wide" role="radiogroup" aria-label="Colori">
+        <label><input type="radio" name="color" value="0" checked><span>Bianco e nero</span></label>
+        <label><input type="radio" name="color" value="1"><span>Multicolor</span></label>
+      </div>
+      <div id="colorBox" hidden>
+        <div class="lim"><label for="lim">Massimo colori</label><button id="limDown" type="button" aria-label="Un colore in meno">−</button><input id="lim" type="number" min="2" max="16" value="4"><button id="limUp" type="button" aria-label="Un colore in più">+</button></div>
+        <ol id="pal"></ol>
+        <p class="hint">Bianco e nero contano nel totale. Tocca un colore per metterci quello del tuo filamento.</p>
+        <label class="bgl">Sfondo<select id="bg"></select></label>
+      </div>
     </section>
 
     <section id="props" hidden></section>
@@ -70,12 +85,12 @@
           <option value="640x576">Liscia, per loghi e scritte</option>
         </select>
       </label>
-      <label class="chk"><input id="neg" type="checkbox"> Negativo: disegno luminoso su fondo nero</label>
+      <label class="chk" id="negBox"><input id="neg" type="checkbox"> Negativo: disegno luminoso su fondo nero</label>
     </section>
 
     <section>
       <button id="dlPlate" type="button" class="primary">Scarica lo schermo (.3mf)</button>
-      <p class="hint">Uguale all'originale: 86 × 77,6 mm, spesso 0,6 mm (3 layer da 0,2), così la luce passa. Filamento 1 nero, filamento 2 bianco. Il disegno esce specchiato perché il davanti va contro il piatto.</p>
+      <p class="hint"><span>Uguale all'originale: 86 × 77,6 mm, spesso 0,6 mm (3 layer da 0,2), così la luce passa.</span> <span id="filBN">Filamento 1 nero, filamento 2 bianco.</span><span id="filCol" hidden>I numeri dei filamenti sono quelli accanto ai colori.</span> <span>Il disegno esce specchiato perché il davanti va contro il piatto.</span></p>
     </section>
 
     <details id="frameBox">
@@ -96,6 +111,6 @@
   </aside>
 </main>
 <div id="toast" role="status" hidden></div>
-<script type="module" src="app.js?v=7"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>
