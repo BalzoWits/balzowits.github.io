@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zona 3D</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;800&display=swap">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{color-scheme:light;--ink:#17181c;--field:#f7c62f;--act:#1d3fd0;--line:#d9d9d4;--soft:#5b5d66}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;height:100dvh;display:grid;grid-template-columns:380px minmax(0,1fr);font:16px/1.45 Archivo,system-ui,sans-serif;color:var(--ink);background:#fff}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border:1.5px solid var(--ink);background:#fff;border-radius:6px;padding:0 14px;font-weight:600}
+button:hover:not(:disabled){background:#f0f0ec}
+button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+aside{overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:34px;font-weight:800;line-height:1;margin:0;letter-spacing:-.02em}
+.search{position:relative}
+.search form{display:flex;gap:8px}
+.search input{flex:1;min-height:44px;border:1.5px solid var(--ink);border-radius:6px;padding:0 12px}
+#hits{position:absolute;z-index:1000;left:0;right:0;top:48px;margin:0;padding:4px;list-style:none;background:#fff;border:1.5px solid var(--ink);border-radius:6px;box-shadow:0 8px 24px #0003}
+#hits button{border:0;width:100%;text-align:left;font-weight:500;padding:8px 10px;line-height:1.3}
+#hits small{display:block;color:var(--soft);font-weight:400;font-size:13px}
+#map{height:250px;flex:none;border-radius:6px;border:1.5px solid var(--ink);background:#eee}
+.leaflet-container{font:13px Archivo,sans-serif}
+label.r{display:grid;grid-template-columns:1fr auto;font-weight:600}
+label.r input{grid-column:1/-1;width:100%;height:32px;margin:0;accent-color:var(--act)}
+#go{background:var(--act);border-color:var(--act);color:#fff;min-height:50px;font-size:17px;flex:none}
+#go:hover{background:#1631a8}
+fieldset{border:0;padding:0;margin:0}
+legend{font-weight:600;padding:0;margin-bottom:4px}
+.opts{display:flex;flex-wrap:wrap;gap:0 18px}
+.opts label{display:flex;align-items:center;gap:8px;min-height:40px}
+.opts input{width:18px;height:18px;accent-color:var(--act);margin:0}
+.dl{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.mm{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:15px}
+.mm input{width:84px;min-height:44px;border:1.5px solid var(--ink);border-radius:6px;padding:0 8px}
+.note{font-size:13px;color:var(--soft);margin:0}
+.note a{color:inherit}
+main{position:relative;background:var(--field);overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#place{position:absolute;left:24px;top:20px;right:24px;pointer-events:none}
+#place b{display:block;font-size:clamp(24px,3.4vw,44px);font-weight:800;line-height:1.05;letter-spacing:-.02em;overflow-wrap:anywhere}
+#stats{font-weight:500}
+#info{position:absolute;left:24px;bottom:24px;background:var(--ink);color:#fff;border-radius:6px;padding:12px 16px;max-width:min(340px,calc(100% - 48px))}
+#info b{display:block;font-size:18px}
+#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(400px,calc(100% - 32px));background:#fff;border:1.5px solid var(--ink);border-radius:8px;padding:18px 20px}
+#msg b{display:block;font-size:18px}
+[hidden]{display:none!important}
+@media(max-width:800px){body{display:flex;flex-direction:column;height:auto}main{order:-1;height:62dvh;flex:none}aside{overflow:visible}#place{left:16px;top:14px}#info{left:16px;bottom:16px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"}}</script>
+</head>
+<body>
+<aside>
+  <h1>Zona 3D</h1>
+  <div class="search">
+    <form id="f"><input id="q" aria-label="Cerca un luogo" placeholder="Luogo, coordinate o link" autocomplete="off"><button>Cerca</button></form>
+    <ul id="hits" hidden></ul>
+  </div>
+  <div id="map"></div>
+  <label class="r" for="side">Lato della zona <output id="sideO"></output><input id="side" type="range" min="200" max="2000" step="50" value="600"></label>
+  <button id="go">Genera il modello 3D</button>
+  <fieldset><legend>Terreno</legend><div class="opts">
+    <label><input type="radio" name="ground" id="gMap" value="map" checked>Disegnato</label>
+    <label><input type="radio" name="ground" id="gSat" value="sat">Foto satellitare</label></div></fieldset>
+  <fieldset><legend>Mostra</legend><div class="opts">
+    <label><input type="checkbox" id="lB" checked>Edifici</label>
+    <label><input type="checkbox" id="lT" checked>Alberi</label>
+    <label><input type="checkbox" id="lR" checked>Strade</label>
+    <label><input type="checkbox" id="lH" checked>Rilievo</label></div></fieldset>
+  <label class="r" for="ex">Accentua il rilievo <output id="exO"></output><input id="ex" type="range" min="1" max="4" step="0.5" value="1"></label>
+  <fieldset><legend>Scarica il modello</legend>
+    <div class="dl"><button id="xGlb" disabled>GLB</button><button id="xStl" disabled>STL</button><button id="xObj" disabled>OBJ</button></div>
+    <label class="mm" for="mm">Larghezza di stampa <input id="mm" type="number" min="20" max="1000" value="150"> mm</label>
+    <p class="note">GLB: a colori, per Blender e visualizzatori. STL: per la stampa 3D. OBJ: solo geometria.</p></fieldset>
+  <p class="note">Dati © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL). Altimetria: <a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md">Terrain Tiles</a>. Foto: Esri, Maxar e altri. Ricerca: Photon e Nominatim.</p>
+</aside>
+<noscript><style>#msg,.search,#map,#go,fieldset,label.r{display:none!important}#njs{padding:24px;font-size:18px}</style><p id="njs"><b>Qui il sito non può funzionare.</b> Questa è solo un'anteprima del file: su iPhone va aperto da un indirizzo web in Safari.</p></noscript>
+<main>
+  <canvas id="view" aria-label="Modello 3D della zona"></canvas>
+  <div id="place"><b id="name"></b><span id="stats"></span></div>
+  <div id="info" hidden></div>
+  <div id="msg" role="status"><b id="msgT">Caricamento…</b><span id="msgD">Se resta così, manca la connessione a Internet oppure l'anteprima blocca la rete: scarica il file e aprilo nel browser.</span></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFExporter} from 'three/addons/exporters/GLTFExporter.js';
+
+const $=i=>document.getElementById(i);
+/* Safari prima di iOS 17.4 non ha AbortSignal.any */
+AbortSignal.any??=l=>{const c=new AbortController();for(const s of l)s.aborted?c.abort(s.reason):s.addEventListener('abort',()=>c.abort(s.reason),{once:true});return c.signal};
+const OVERPASS=['https://overpass-api.de/api/interpreter','https://overpass.private.coffee/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+const DEM=(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const SAT=(z,x,y)=>`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
+
+/* ---------- stato, mappa, ricerca ---------- */
+let st={lat:41.9031,lon:12.4663,side:600,name:"Castel Sant'Angelo"};
+try{const s=JSON.parse(localStorage.zona3d);if(isFinite(s.lat)&&isFinite(s.lon)&&isFinite(s.side))st=s}catch{}
+const save=()=>{try{localStorage.zona3d=JSON.stringify(st)}catch{}};
+const say=(t,d='')=>{$('msg').hidden=!t;$('msgT').textContent=t||'';$('msgD').textContent=d};
+const mLat=111320,mLon=lat=>111320*Math.cos(lat*Math.PI/180);
+const bboxOf=s=>{const a=s.side/2/mLat,b=s.side/2/mLon(s.lat);return[s.lat-a,s.lon-b,s.lat+a,s.lon+b]};
+
+const map=L.map('map',{zoomControl:true}).setView([st.lat,st.lon],15);
+const carto=L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',{maxZoom:19,attribution:'© OpenStreetMap, © CARTO'}).addTo(map);
+let bad=0;carto.on('tileerror',()=>{if(++bad===4){carto.remove();L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Esri'}).addTo(map)}});
+const box=L.rectangle([[0,0],[1,1]],{color:'#1d3fd0',weight:3,fillOpacity:.15,interactive:false}).addTo(map);
+function mark(fit){const b=bboxOf(st);box.setBounds([[b[0],b[1]],[b[2],b[3]]]);$('side').value=st.side;$('sideO').textContent=st.side+' m';if(fit)map.fitBounds(box.getBounds(),{padding:[30,30],animate:false})}
+new ResizeObserver(()=>map.invalidateSize()).observe($('map'));
+const coordName=()=>st.lat.toFixed(5)+', '+st.lon.toFixed(5);
+map.on('click',e=>{const p=e.latlng.wrap();st={...st,lat:p.lat,lon:p.lng};st.name=coordName();mark()});
+$('side').oninput=()=>{st.side=+$('side').value;mark(true)};
+const goTo=(lat,lon,name)=>{st={...st,lat,lon};st.name=name||coordName();$('hits').hidden=true;mark(true);if(innerWidth<=800){$('q').blur();scrollTo({top:0,behavior:'smooth'})}generate()};
+
+function parseCoords(t){
+  try{t=decodeURIComponent(t)}catch{}
+  const m=t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||t.match(/[?&](?:q|ll|query|destination)=(-?\d+\.\d+),\s*(-?\d+\.\d+)/)||t.match(/#map=\d+\/(-?\d+\.\d+)\/(-?\d+\.\d+)/)||t.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,; ]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if(m&&Math.abs(m[1])<=84&&Math.abs(m[2])<=180)return[+m[1],+m[2]];
+}
+const getJ=async(u,ms=12000)=>{const r=await fetch(u,{signal:AbortSignal.timeout(ms)});if(!r.ok)throw Error('HTTP '+r.status);return r.json()};
+async function lookup(q){
+  try{const j=await getJ('https://photon.komoot.io/api/?limit=6&q='+encodeURIComponent(q));
+    if(j.features.length)return j.features.map(f=>{const p=f.properties,n=p.name||[p.street,p.housenumber].filter(Boolean).join(' ')||p.city||q;return{n,d:[...new Set([p.name&&p.street,p.city,p.state,p.country])].filter(x=>x&&x!==n).join(', '),lat:f.geometry.coordinates[1],lon:f.geometry.coordinates[0]}})}catch{}
+  const j=await getJ('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=it&q='+encodeURIComponent(q));
+  return j.map(r=>({n:r.name||r.display_name.split(',')[0],d:r.display_name,lat:+r.lat,lon:+r.lon}));
+}
+$('f').onsubmit=async e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;
+  const c=parseCoords(q);if(c)return goTo(...c);
+  const ul=$('hits');ul.hidden=false;const line=t=>{const li=document.createElement('li');li.textContent=t;li.style.padding='10px';ul.replaceChildren(li)};
+  if(/^https?:/.test(q))return line('Questo link non contiene le coordinate. Aprilo nel browser e copia qui l\'indirizzo completo.');
+  line('Cerco…');
+  try{const r=await lookup(q);if(!r.length)return line('Nessun luogo trovato. Prova ad aggiungere la città.');
+    ul.replaceChildren(...r.map(h=>{const li=document.createElement('li'),b=document.createElement('button'),s=document.createElement('small');b.type='button';b.textContent=h.n;s.textContent=h.d;b.append(s);b.onclick=()=>goTo(h.lat,h.lon,h.n);li.append(b);return li}));
+  }catch{line('La ricerca non risponde. Riprova, oppure clicca un punto sulla mappa.')}
+};
+document.addEventListener('click',e=>{if(!e.target.closest('.search'))$('hits').hidden=true});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('hits').hidden=true});
+
+/* ---------- scaricamento dati ---------- */
+async function fetchOSM(b,signal){
+  const B='('+b.map(v=>v.toFixed(6)).join(',')+')';
+  const q=`[out:json][timeout:50];(way["building"]${B};relation["building"]["type"="multipolygon"]${B};way["building:part"]${B};relation["building:part"]["type"="multipolygon"]${B};way["highway"]${B};way["railway"~"^(rail|tram|light_rail)$"]${B};way["natural"~"^(water|wood|scrub|grassland|beach|sand|coastline)$"]${B};relation["natural"~"^(water|wood|scrub)$"]${B};way["waterway"~"^(river|canal|stream|riverbank)$"]${B};way["landuse"~"^(grass|forest|meadow|village_green|recreation_ground|cemetery|orchard|vineyard|farmland)$"]${B};relation["landuse"~"^(grass|forest|meadow)$"]${B};way["leisure"~"^(park|garden|pitch|golf_course)$"]${B};relation["leisure"~"^(park|garden)$"]${B};node["natural"="tree"]${B};);out geom;`;
+  let last;
+  for(const u of OVERPASS){
+    try{const r=await fetch(u,{method:'POST',body:new URLSearchParams({data:q}),signal:AbortSignal.any([signal,AbortSignal.timeout(55000)])});
+      if(!r.ok)throw Error('HTTP '+r.status);const j=await r.json();
+      if(j.remark&&/error/i.test(j.remark))throw Error(j.remark);return j.elements;
+    }catch(e){if(signal.aborted)throw e;last=e;say('Scarico edifici e strade…','Il primo server è occupato, ne provo un altro.')}
+  }
+  throw last;
+}
+const wx=(lon,z)=>(lon+180)/360*2**z,wy=(lat,z)=>{const s=Math.sin(lat*Math.PI/180);return(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*2**z};
+/* mosaico di tasselli Web Mercator, ritagliato sul riquadro in un canvas quadrato */
+async function mosaic(url,b,z,signal){
+  const x0=wx(b[1],z),x1=wx(b[3],z),y0=wy(b[2],z),y1=wy(b[0],z),X=Math.floor(x0),Y=Math.floor(y0),nx=Math.floor(x1)-X+1,ny=Math.floor(y1)-Y+1;
+  const c=document.createElement('canvas');c.width=nx*256;c.height=ny*256;const g=c.getContext('2d',{willReadFrequently:true});
+  const jobs=[];for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)jobs.push((async()=>{const r=await fetch(url(z,(X+i)%2**z,Y+j),{signal:AbortSignal.any([signal,AbortSignal.timeout(25000)])});if(!r.ok)throw Error('tile '+r.status);
+    const im=await createImageBitmap(await r.blob(),{colorSpaceConversion:'none',premultiplyAlpha:'none'});g.drawImage(im,i*256,j*256)})());
+  await Promise.all(jobs);return{c,g,ox:(x0-X)*256,oy:(y0-Y)*256,w:(x1-x0)*256,h:(y1-y0)*256};
+}
+async function fetchDEM(b,S,signal){
+  const m=await mosaic(DEM,b,14,signal),W=m.c.width,H=m.c.height,d=m.g.getImageData(0,0,W,H).data;
+  const at=(x,y)=>{x=Math.max(0,Math.min(W-1,x));y=Math.max(0,Math.min(H-1,y));const i=(y*W+x)*4;return d[i]*256+d[i+1]+d[i+2]/256-32768};
+  const N=Math.max(40,Math.min(160,Math.round(S/10)));let a=new Float32Array((N+1)**2);
+  for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const x=m.ox+m.w*i/N-.5,y=m.oy+m.h*j/N-.5,xi=Math.floor(x),yi=Math.floor(y),u=x-xi,v=y-yi;
+    a[j*(N+1)+i]=(at(xi,yi)*(1-u)+at(xi+1,yi)*u)*(1-v)+(at(xi,yi+1)*(1-u)+at(xi+1,yi+1)*u)*v}
+  for(let k=0;k<2;k++){const o=new Float32Array(a.length);for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){let s=0,n=0;for(let q=-1;q<2;q++)for(let p=-1;p<2;p++){const x=i+p,y=j+q;if(x>=0&&y>=0&&x<=N&&y<=N){s+=a[y*(N+1)+x];n++}}o[j*(N+1)+i]=s/n}a=o}
+  return{N,a};
+}
+
+/* ---------- geometria piana ---------- */
+const area=r=>{let s=0;for(let i=0,j=r.length-1;i<r.length;j=i++)s+=r[j][0]*r[i][1]-r[i][0]*r[j][1];return s/2};
+const centro=r=>{let x=0,y=0;for(const p of r){x+=p[0];y+=p[1]}return[x/r.length,y/r.length]};
+const inside=(p,r)=>{let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a[1]>p[1])!==(b[1]>p[1])&&p[0]<(b[0]-a[0])*(p[1]-a[1])/(b[1]-a[1])+a[0])c=!c}return c};
+const same=(a,b)=>Math.abs(a[0]-b[0])<.01&&Math.abs(a[1]-b[1])<.01;
+const clean=r=>{const o=[];for(const p of r)if(!o.length||!same(p,o.at(-1)))o.push(p);while(o.length>1&&same(o[0],o.at(-1)))o.pop();return o};
+function clip(r,h){
+  for(const[k,s]of[[0,1],[0,-1],[1,1],[1,-1]]){const o=[];for(let i=0;i<r.length;i++){const a=r[i],b=r[(i+1)%r.length],da=h-s*a[k],db=h-s*b[k];if(da>=0)o.push(a);if((da>=0)!==(db>=0)){const t=da/(da-db);o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t])}}r=o}
+  return clean(r);
+}
+function stitch(ws){
+  ws=ws.map(w=>w.slice());const out=[];
+  while(ws.length){let r=ws.pop(),go=true;while(go&&!same(r[0],r.at(-1))){go=false;for(let i=0;i<ws.length;i++){const w=ws[i],e=r.at(-1);if(same(w[0],e))r=r.concat(w.slice(1));else if(same(w.at(-1),e))r=r.concat(w.slice().reverse().slice(1));else continue;ws.splice(i,1);go=true;break}}
+    if(r.length>3&&same(r[0],r.at(-1)))out.push(r)}
+  return out;
+}
+function digest(els,s){
+  const kx=mLon(s.lat),P=g=>g.filter(Boolean).map(p=>[(p.lon-s.lon)*kx,-(p.lat-s.lat)*mLat]);
+  const o={polys:[],lines:[],trees:[],coast:[]};
+  for(const e of els){const t=e.tags||{};
+    if(e.type==='node'){o.trees.push({p:P([e])[0],t});continue}
+    if(e.type==='way'&&e.geometry){const g=P(e.geometry);if(g.length<2)continue;
+      if(t.natural==='coastline'){o.coast.push(g);continue}
+      const closed=g.length>3&&same(g[0],g.at(-1)),line=(t.highway&&t.area!=='yes')||t.railway||(t.waterway&&t.waterway!=='riverbank');
+      if(line&&!t.building)o.lines.push({g,t});else if(closed)o.polys.push({outer:clean(g),holes:[],t});
+    }else if(e.type==='relation'&&e.members){
+      const pick=f=>stitch(e.members.filter(m=>m.type==='way'&&m.geometry&&f(m.role)).map(m=>P(m.geometry)).filter(g=>g.length>1));
+      const outs=pick(r=>r!=='inner').map(clean),inn=pick(r=>r==='inner').map(clean);
+      for(const r of outs)o.polys.push({outer:r,holes:inn.filter(h=>h.length>2&&inside(h[0],r)),t});
+    }}
+  return o;
+}
+
+/* ---------- costruzione del modello ---------- */
+const num=v=>{if(v==null)return NaN;const m=String(v).replace(',','.').match(/-?[\d.]+/);if(!m)return NaN;return parseFloat(m[0])*(/ft|'/.test(v)?.3048:1)};
+const TYPE={house:6.5,detached:6.5,semidetached_house:6.5,terrace:7,bungalow:4,garage:3,garages:3,shed:2.5,hut:3,roof:4,carport:3,kiosk:3,greenhouse:3,apartments:15,residential:10,office:15,hotel:16,hospital:15,church:14,cathedral:25,chapel:7,industrial:8,warehouse:8,retail:6,supermarket:6,school:10,university:13,stadium:20,train_station:12};
+function heights(t){
+  let h=num(t.height??t['building:height']),src='rilevata in OpenStreetMap',lv=num(t['building:levels']);
+  if(!(h>0)&&lv>0){h=lv*3.1+(num(t['roof:levels'])>0?num(t['roof:levels'])*2.5:.6);src='calcolata da '+lv+(lv===1?' piano':' piani')}
+  if(!(h>0)){h=TYPE[t.building]||9;src='stimata'}
+  let m=num(t.min_height);if(!(m>=0)){const l=num(t['building:min_level']);m=l>0?l*3.1:0}
+  if(m>=h)m=0;return{h:Math.min(h,900),m,src};
+}
+const col=(v,d)=>{const c=new THREE.Color(d);if(v){const s=String(v).trim().toLowerCase().replace(/[ _]/g,'');if(/^#([0-9a-f]{3}|[0-9a-f]{6})$/.test(s)||s in THREE.Color.NAMES)c.set(s)}return c};
+
+let data=null,model=null,ctl=null,ranges=[];
+function build(){
+  if(!data)return;const S=data.s.side,H=S/2,{N}=data.dem,n1=N+1,ex=+$('ex').value,relief=$('lH').checked;
+  const src=data.dem.a,sea=data.sea,lo=src.reduce((a,b)=>Math.min(a,b),1e9);
+  const alt=new Float32Array(src.length);for(let i=0;i<src.length;i++)alt[i]=relief?(src[i]-lo)*ex:0;
+  const y=(x,z)=>{const u=Math.max(0,Math.min(N-1e-6,(x+H)/S*N)),v=Math.max(0,Math.min(N-1e-6,(z+H)/S*N)),i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,k=j*n1+i,A=alt[k],B=alt[k+1],C=alt[k+n1],D=alt[k+n1+1];return a+b<=1?A+(B-A)*a+(C-A)*b:D+(C-D)*(1-a)+(B-D)*(1-b)};
+  if(model){scene.remove(model);model.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose()})}
+  model=new THREE.Group();model.name='Zona 3D';
+
+  /* terreno */
+  const pos=[],uv=[],ix=[];for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){pos.push(i/N*S-H,alt[j*n1+i],j/N*S-H);uv.push(i/N,1-j/N)}
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){const k=j*n1+i;ix.push(k,k+n1,k+1,k+1,k+n1,k+n1+1)}
+  const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));tg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));tg.setIndex(ix);tg.computeVertexNormals();
+  const tex=new THREE.CanvasTexture(paint(S));tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=8;
+  const ter=new THREE.Mesh(tg,new THREE.MeshStandardMaterial({map:tex,roughness:1}));ter.name='Terreno';ter.receiveShadow=true;ter.castShadow=true;model.add(ter);
+  /* zoccolo: pareti e fondo, con gli stessi vertici del bordo */
+  const base=-Math.max(6,S*.03),sp=[],q=(a,b,c,d)=>sp.push(...a,...b,...c,...a,...c,...d);
+  const V=(i,j)=>[i/N*S-H,alt[j*n1+i],j/N*S-H],F=(i,j)=>[i/N*S-H,base,j/N*S-H];
+  for(let i=0;i<N;i++){q(F(i,N),F(i+1,N),V(i+1,N),V(i,N));q(F(i+1,0),F(i,0),V(i,0),V(i+1,0));q(F(0,i),F(0,i+1),V(0,i+1),V(0,i));q(F(N,i+1),F(N,i),V(N,i),V(N,i+1));
+    /* fondo a ventaglio */const c=[0,base,0];sp.push(...F(i+1,N),...F(i,N),...c,...F(i,0),...F(i+1,0),...c,...F(0,i+1),...F(0,i),...c,...F(N,i),...F(N,i+1),...c)}
+  const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(sp,3));sg.computeVertexNormals();
+  const sk=new THREE.Mesh(sg,new THREE.MeshStandardMaterial({color:'#8c6a4f',roughness:1}));sk.name='Base';sk.receiveShadow=true;model.add(sk);
+
+  /* edifici */
+  ranges=[];let nb=0,known=0;
+  if($('lB').checked){
+    const bp=[],bc=[],tri=(a,b,c,k)=>{bp.push(...a,...b,...c);for(let i=0;i<3;i++)bc.push(k.r,k.g,k.b)};
+    for(const b of data.bld){
+      const o=clip(b.outer,H);if(o.length<3||Math.abs(area(o))<1)continue;
+      const cut=o.length!==b.outer.length||o.some((p,i)=>!same(p,b.outer[i]));
+      const hs=b.holes.map(h=>clip(h,H)).filter(h=>h.length>2&&Math.abs(area(h))>.5);
+      if(area(o)<0)o.reverse();for(const h of hs)if(area(h)>0)h.reverse();
+      const{h,m,src}=heights(b.t);let g=1e9,gx=-1e9;for(const p of o){const v=y(p[0],p[1]);g=Math.min(g,v);gx=Math.max(gx,v)}
+      const y0=g+(m?m:-.5),y1=m?g+h:Math.max(g+h,gx+Math.min(h,3)),wall=col(b.t['building:colour'],'#f4f1ea'),roof=col(b.t['roof:colour'],'#d9764a'),start=bp.length/9;
+      const shape=b.t['roof:shape'],flatC=b.t['roof:colour']?roof:wall.clone().multiplyScalar(.93);
+      let rh=num(b.t['roof:height']);const mode=cut||hs.length?0:shape==='dome'||shape==='onion'?'dome':shape==='pyramidal'||shape==='cone'?'pyr':(shape==='gabled'||shape==='hipped')&&o.length===4?shape:0;
+      const minSide=Math.sqrt(area(o));if(!(rh>0))rh=mode==='dome'?minSide*.5:minSide*.28;rh=mode?Math.min(rh,m?h-m:Math.max(.5,y1-gx)):0;const e=y1-rh;
+      for(const r of[o,...hs])for(let i=0;i<r.length;i++){const a=r[i],c=r[(i+1)%r.length];/* x,z con z verso sud: antiorario in xz = visto da sotto */
+        tri([a[0],y0,a[1]],[a[0],e,a[1]],[c[0],e,c[1]],wall);tri([a[0],y0,a[1]],[c[0],e,c[1]],[c[0],y0,c[1]],wall)}
+      const all=[...o,...hs.flat()],T=THREE.ShapeUtils.triangulateShape(o.map(p=>new THREE.Vector2(...p)),hs.map(h=>h.map(p=>new THREE.Vector2(...p))));
+      for(const[i,j,k]of T){let A=all[i],B=all[j],C=all[k];if(area([A,B,C])<0)[B,C]=[C,B];
+        tri([A[0],y0,A[1]],[B[0],y0,B[1]],[C[0],y0,C[1]],wall);if(!mode)tri([A[0],y1,A[1]],[C[0],y1,C[1]],[B[0],y1,B[1]],flatC)}
+      if(mode==='pyr'||mode==='dome'){const c=centro(o),K=mode==='dome'?6:1,ring=k=>{const a=k/K*Math.PI/2,f=mode==='dome'?Math.cos(a):1-k,u=mode==='dome'?Math.sin(a):k;return o.map(p=>[c[0]+(p[0]-c[0])*f,e+rh*u,c[1]+(p[1]-c[1])*f])};
+        for(let k=0;k<K;k++){const a=ring(k),d=ring(k+1),top=[c[0],y1,c[1]];for(let i=0;i<a.length;i++){const j=(i+1)%a.length;if(k===K-1)tri(a[i],top,a[j],roof);else{tri(a[i],d[i],d[j],roof);tri(a[i],d[j],a[j],roof)}}}
+      }else if(mode){let r=o;const len=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);if((len(r[0],r[1])>=len(r[1],r[2]))===(b.t['roof:orientation']==='across'))r=[r[1],r[2],r[3],r[0]];
+        const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2],E=p=>[p[0],e,p[1]],R=p=>[p[0],y1,p[1]];let p=mid(r[3],r[0]),s=mid(r[1],r[2]);
+        if(mode==='hipped'){const l=len(p,s)||1,f=Math.min(.45,len(r[1],r[2])/2/l),dx=(s[0]-p[0])*f,dz=(s[1]-p[1])*f;p=[p[0]+dx,p[1]+dz];s=[s[0]-dx,s[1]-dz]}
+        tri(E(r[0]),R(p),R(s),roof);tri(E(r[0]),R(s),E(r[1]),roof);tri(E(r[2]),R(s),R(p),roof);tri(E(r[2]),R(p),E(r[3]),roof);
+        const g=mode==='gabled'?wall:roof;tri(E(r[1]),R(s),E(r[2]),g);tri(E(r[3]),R(p),E(r[0]),g)}
+      ranges.push({end:bp.length/9,start,t:b.t,h,m,src});if(b.t.building){nb++;if(src!=='stimata')known++}
+    }
+    if(bp.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));g.setAttribute('color',new THREE.Float32BufferAttribute(bc,3));g.computeVertexNormals();
+      const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.9}));m.name='Edifici';m.castShadow=m.receiveShadow=true;model.add(m)}
+  }
+  /* alberi */
+  if($('lT').checked&&data.trees.length){
+    const cr=new THREE.IcosahedronGeometry(1,0).attributes.position,tk=new THREE.CylinderGeometry(.08,.1,1,5).toNonIndexed().attributes.position,tp=[],tc=[],g1=new THREE.Color('#4f9a4c'),g2=new THREE.Color('#6b4b32');
+    data.trees.forEach(({p,t},i)=>{if(Math.abs(p[0])>H||Math.abs(p[1])>H)return;let h=num(t.height);if(!(h>1&&h<60))h=6+i%5*.7;const b=y(p[0],p[1]),r=h*.32;
+      for(let k=0;k<cr.count;k++){tp.push(p[0]+cr.getX(k)*r,b+h*.64+cr.getY(k)*h*.36,p[1]+cr.getZ(k)*r);tc.push(g1.r,g1.g,g1.b)}
+      for(let k=0;k<tk.count;k++){tp.push(p[0]+tk.getX(k)*h*.4,b+(tk.getY(k)+.5)*h*.42-.2,p[1]+tk.getZ(k)*h*.4);tc.push(g2.r,g2.g,g2.b)}});
+    if(tp.length){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(tp,3));g.setAttribute('color',new THREE.Float32BufferAttribute(tc,3));g.computeVertexNormals();const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}));m.name='Alberi';m.castShadow=true;model.add(m)}
+  }
+  scene.add(model);$('info').hidden=true;
+  const hi=src.reduce((a,b)=>Math.max(a,b),-1e9);
+  $('name').textContent=data.s.name;
+  $('stats').textContent=[$('lB').checked&&(nb?`${nb.toLocaleString('it')} edifici, ${known.toLocaleString('it')} con altezza nota`:'nessun edificio mappato'),data.flat?'rilievo non disponibile':`quota ${Math.round(lo)}–${Math.round(hi)} m`].filter(Boolean).join(' · ');
+  for(const i of['xGlb','xStl','xObj'])$(i).disabled=false;draw();
+}
+
+/* pianta dipinta sul terreno */
+const ROAD={motorway:14,trunk:12,primary:11,secondary:9,tertiary:8,residential:6.5,unclassified:6,living_street:5.5,pedestrian:5,service:3.5,track:2.5,cycleway:2,footway:1.6,path:1.3,steps:2};
+function paint(S){
+  const W=2048,c=document.createElement('canvas');c.width=c.height=W;const g=c.getContext('2d'),k=W/S;
+  const sat=$('gSat').checked&&data.sat;
+  if(sat){g.drawImage(sat.c,sat.ox,sat.oy,sat.w,sat.h,0,0,W,W);return c}
+  g.fillStyle='#e6e1d3';g.fillRect(0,0,W,W);
+  if(data.sea){g.imageSmoothingEnabled=true;g.drawImage(data.sea,0,0,W,W)}
+  g.setTransform(k,0,0,k,W/2,W/2);g.lineJoin=g.lineCap='round';
+  const path=rs=>{g.beginPath();for(const r of rs){r.forEach((p,i)=>i?g.lineTo(...p):g.moveTo(...p));}};
+  const kind=t=>t.building||t['building:part']?0:t.natural==='water'||t.waterway==='riverbank'?4:t.highway?5:/wood|scrub/.test(t.natural)||/forest|orchard/.test(t.landuse)?3:/beach|sand/.test(t.natural)?2:t.leisure==='pitch'?3.5:t.landuse||t.leisure||t.natural?1:0;
+  const C={1:'#b4d08f',2:'#f0dda0',3:'#86b56e',3.5:'#9cc77c',4:'#4fa3d9',5:'#f7f4ec'};
+  for(const p of data.polys.map(p=>[kind(p.t),p]).filter(p=>p[0]).sort((a,b)=>a[0]-b[0])){if(p[0]===5&&!$('lR').checked)continue;g.fillStyle=C[p[0]];g.beginPath();for(const r of[p[1].outer,...p[1].holes]){r.forEach((q,i)=>i?g.lineTo(...q):g.moveTo(...q));g.closePath()}g.fill('evenodd')}
+  const L=data.lines.filter(l=>!l.t.tunnel||l.t.tunnel==='no'),stroke=(l,w,s)=>{g.lineWidth=w;g.strokeStyle=s;path([l.g]);g.stroke()};
+  for(const l of L)if(l.t.waterway)stroke(l,num(l.t.width)||({river:8,canal:5}[l.t.waterway]||1.5),C[4]);
+  if($('lR').checked){
+    const R=L.filter(l=>l.t.highway).map(l=>({...l,w:ROAD[l.t.highway.replace('_link','')]||0})).filter(l=>l.w).sort((a,b)=>a.w-b.w);
+    for(const l of R)stroke(l,l.w+1,'#b9b2a2');for(const l of R)stroke(l,l.w,l.w>=9?'#ffe08a':'#fdfcf8');
+    for(const l of L)if(l.t.railway){stroke(l,2.4,'#6d6a66');g.setLineDash([3,3]);g.lineCap='butt';stroke(l,1.4,'#fff');g.setLineDash([]);g.lineCap='round'}
+  }
+  return c;
+}
+/* mare: OSM disegna la costa con l'acqua a destra */
+function seaMask(coast,S){
+  const seg=[];for(const w of coast)for(let i=1;i<w.length;i++){const a=w[i-1],b=w[i];if(Math.min(Math.abs(a[0]),Math.abs(b[0]))<S*2&&Math.min(Math.abs(a[1]),Math.abs(b[1]))<S*2)seg.push([...a,b[0]-a[0],b[1]-a[1]])}
+  if(!seg.length)return null;const W=320,c=document.createElement('canvas');c.width=c.height=W;const g=c.getContext('2d'),im=g.createImageData(W,W);
+  for(let j=0;j<W;j++)for(let i=0;i<W;i++){const x=(i+.5)/W*S-S/2,z=(j+.5)/W*S-S/2;let best=1e18,side=0,perp=0;
+    for(const[a,b,dx,dz]of seg){const l=dx*dx+dz*dz;if(!l)continue;const t=Math.max(0,Math.min(1,((x-a)*dx+(z-b)*dz)/l)),ex=x-a-dx*t,ez=z-b-dz*t,d=ex*ex+ez*ez,cr=dx*(z-b)-dz*(x-a),pd=Math.abs(cr)/Math.sqrt(l);
+      if(d<best-1e-6||(d<best+1e-6&&pd>perp)){best=Math.min(d,best);side=cr;perp=pd}}
+    if(side>0){const k=(j*W+i)*4;im.data.set([79,163,217,255],k)}}
+  g.putImageData(im,0,0);c.px=im.data;return c;
+}
+
+/* ---------- generazione ---------- */
+async function loadSat(d,signal){const z=Math.min(18,Math.max(14,Math.round(Math.log2(2048*40075016*Math.cos(d.s.lat*Math.PI/180)/256/d.s.side))));for(const q of[z,z-1])try{d.sat=await mosaic(SAT,bboxOf(d.s),q,signal);return}catch(e){if(signal.aborted)throw e}throw Error('sat')}
+async function generate(){
+  ctl?.abort();ctl=new AbortController();const{signal}=ctl,s={...st},b=bboxOf(s);save();
+  say('Scarico edifici e strade…','Di solito bastano pochi secondi; nelle zone dense può volerci di più.');
+  try{
+    let flat=false;
+    const d={s};const satP=$('gSat').checked?loadSat(d,signal).catch(()=>{}):null;
+    const[els,dem]=await Promise.all([fetchOSM(b,signal),fetchDEM(b,s.side,signal).catch(e=>{if(signal.aborted)throw e;flat=true;return{N:40,a:new Float32Array(41*41)}}),satP]);
+    if(signal.aborted)return;say('Costruisco il modello…');await new Promise(r=>setTimeout(r,30));if(signal.aborted)return;
+    const o=digest(els,s),parts=o.polys.filter(p=>p.t['building:part']&&p.t['building:part']!=='no'),whole=o.polys.filter(p=>p.t.building&&p.t.building!=='no'&&!p.t['building:part']&&p.t.location!=='underground');
+    const pc=parts.map(p=>({c:centro(p.outer),a:Math.abs(area(p.outer))}));
+    const keep=whole.filter(w=>{let a=0;for(const p of pc)if(inside(p.c,w.outer))a+=p.a;return a<Math.abs(area(w.outer))*.6});
+    Object.assign(d,o,{dem,flat,bld:[...keep,...parts],trees:o.trees.slice(0,3000),sea:seaMask(o.coast,s.side)});
+    if(d.sea){const{N,a}=dem,W=d.sea.width;for(let j=0;j<=N;j++)for(let i=0;i<=N;i++){const k=(Math.min(W-1,j*W/N|0)*W+Math.min(W-1,i*W/N|0))*4;a[j*(N+1)+i]=d.sea.px[k+3]?0:Math.max(a[j*(N+1)+i],.8)}}
+    data=d;build();frame();say();
+    if($('gSat').checked&&!d.sat)noSat();
+  }catch(e){if(signal.aborted)return;console.error(e);
+    say('Non riesco a scaricare i dati di questa zona',e instanceof TypeError?'Controlla la connessione. Se stai guardando un\'anteprima, scarica il file e aprilo nel browser.':'I server di OpenStreetMap sono occupati. Riprova tra un minuto o riduci il lato della zona.')}
+}
+function noSat(){$('gMap').checked=true;build();$('info').hidden=false;$('info').textContent='Foto satellitare non disponibile qui: uso il terreno disegnato.'}
+$('go').onclick=generate;
+for(const i of['lB','lT','lR','lH','gMap'])$(i).onchange=build;
+$('gSat').onchange=async()=>{const d=data;if(!d)return;if(!d.sat){say('Scarico la foto satellitare…');try{await loadSat(d,ctl.signal)}catch{if(d===data){say();noSat()}return}if(d!==data)return;say()}build()};
+$('ex').oninput=()=>$('exO').textContent='×'+String($('ex').value).replace('.',',');$('ex').onchange=build;$('ex').oninput();
+
+/* ---------- scena ---------- */
+let renderer;
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(38,1,1,20000),cv=$('view');
+try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true})}catch(e){say('Il browser non mostra grafica 3D','Attiva l\'accelerazione hardware o prova un altro browser.');throw e}
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=false;
+scene.add(new THREE.HemisphereLight('#ffffff','#d8c7a0',1.7));const sun=new THREE.DirectionalLight('#fff4e0',2.6);sun.castShadow=true;sun.shadow.mapSize.set(4096,4096);scene.add(sun,sun.target);
+const orb=new OrbitControls(cam,cv);orb.maxPolarAngle=1.52;
+let queued=0;const draw=()=>{renderer.shadowMap.needsUpdate=true;ask()},ask=()=>{if(!queued)queued=requestAnimationFrame(()=>{queued=0;renderer.render(scene,cam)})};
+orb.addEventListener('change',ask);
+function frame(){const S=data.s.side,H=new THREE.Box3().setFromObject(model).max.y,far=S*Math.max(1.8,1.8/cam.aspect);
+  orb.target.set(0,H*.15-S*.02,0);cam.position.set(.45,.68,.85).normalize().multiplyScalar(far).add(orb.target);cam.near=S/200;cam.far=S*12;cam.updateProjectionMatrix();orb.minDistance=S*.05;orb.maxDistance=S*5;
+  sun.position.set(-S*.7,S*1.1+H,S*.45);const c=sun.shadow.camera,r=S*.85+H*.4;Object.assign(c,{left:-r,right:r,top:r,bottom:-r,near:1,far:S*4+H*3});c.updateProjectionMatrix();sun.shadow.normalBias=S/1500;orb.update();draw()}
+const ro=new ResizeObserver(()=>{const b=cv.parentElement.getBoundingClientRect();renderer.setSize(b.width,b.height,false);cam.aspect=b.width/b.height;cam.updateProjectionMatrix();ask()});ro.observe(cv.parentElement);
+
+let down;cv.addEventListener('pointerdown',e=>down=[e.clientX,e.clientY]);
+cv.addEventListener('click',e=>{if(!model||!down||Math.hypot(e.clientX-down[0],e.clientY-down[1])>5)return;const b=cv.getBoundingClientRect(),rc=new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2),cam);const h=rc.intersectObject(model,true)[0],I=$('info');
+  if(h?.object.name!=='Edifici'){I.hidden=true;return}const r=ranges.find(r=>h.faceIndex<r.end),t=document.createElement('b');t.textContent=r.t.name||[r.t['addr:street'],r.t['addr:housenumber']].filter(Boolean).join(' ')||'Edificio senza nome';
+  I.replaceChildren(t,`Altezza ${r.h.toLocaleString('it',{maximumFractionDigits:1})} m, ${r.src}`);I.hidden=false});
+
+/* ---------- esportazione ---------- */
+const fname=x=>(data.s.name.normalize('NFD').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase()||'zona')+'-'+data.s.side+'m.'+x;
+function give(blob,x){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=fname(x);document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
+$('xGlb').onclick=async()=>{try{give(new Blob([await new GLTFExporter().parseAsync(model,{binary:true,maxTextureSize:2048})],{type:'model/gltf-binary'}),'glb')}catch(e){console.error(e);say('Esportazione non riuscita','Prova con una zona più piccola.');setTimeout(say,4000)}};
+const tris=names=>model.children.filter(m=>names.includes(m.name)).map(m=>m.geometry.index?m.geometry.toNonIndexed().attributes.position.array:m.geometry.attributes.position.array);
+$('xStl').onclick=()=>{
+  const L=tris(['Terreno','Base','Edifici']),n=L.reduce((a,p)=>a+p.length/9,0),mm=Math.max(20,Math.min(1000,+$('mm').value||150)),k=mm/data.s.side,v=new DataView(new ArrayBuffer(84+n*50));v.setUint32(80,n,true);let o=84;
+  for(const p of L)for(let i=0;i<p.length;i+=9){const a=[];for(let j=0;j<9;j+=3)a.push([p[i+j]*k,-p[i+j+2]*k,p[i+j+1]*k]);
+    const u=a[1].map((c,q)=>c-a[0][q]),w=a[2].map((c,q)=>c-a[0][q]),c=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...c)||1;
+    for(const f of[...c.map(q=>q/l),...a.flat()]){v.setFloat32(o,f,true);o+=4}o+=2}
+  give(new Blob([v]),'stl')};
+$('xObj').onclick=()=>{const out=['# Zona 3D, metri, Y in alto. Dati (c) OpenStreetMap contributors, ODbL\n'];let n=1;
+  for(const m of model.children){const g=m.geometry,p=g.attributes.position.array,ix=g.index?.array,s=['o '+m.name+'\n'];for(let i=0;i<p.length;i+=3)s.push(`v ${p[i].toFixed(3)} ${p[i+1].toFixed(3)} ${p[i+2].toFixed(3)}\n`);
+    const c=ix?ix.length:p.length/3,a=i=>n+(ix?ix[i]:i);for(let i=0;i<c;i+=3)s.push(`f ${a(i)} ${a(i+1)} ${a(i+2)}\n`);n+=p.length/3;out.push(s.join(''))}
+  give(new Blob(out,{type:'text/plain'}),'obj')};
+
+mark(true);generate();
+</script>
+</body>
+</html>
