@@ -7,7 +7,7 @@ const near = (a, b, tol, m) => { console.log('  ', m, a.toFixed(1), 'atteso', b.
 
 function check(name, pos, p, extra) {
   const t0 = Date.now(), r = G.buildMold(W, G.place(pos, 1, 0), p);
-  console.log(`${name} ${Date.now() - t0}ms silicone ${(r.silicone / 1000).toFixed(1)} scatola ${(r.boxVol / 1000).toFixed(1)} cm³ viti ${r.screws} dims`, r.dims.map(d => d.map(Math.round).join('x')).join(' '), JSON.stringify(r.warn));
+  console.log(`${name} ${Date.now() - t0}ms silicone ${(r.silicone / 1000).toFixed(1)} scatola ${(r.boxVol / 1000).toFixed(1)} cm³ dims`, r.dims.map(d => d.map(Math.round).join('x')).join(' '), JSON.stringify(r.warn));
   // i pezzi esportati, riletti da STL, devono essere solidi chiusi, in un pezzo solo e non compenetrarsi
   const sh = G.toSolid(W, r.shell), ba = G.toSolid(W, r.base);
   assert(sh, 'contenitore chiuso');
@@ -45,7 +45,7 @@ both('due pezzi', G.soup(Manifold.cube([20, 20, 20]).add(Manifold.cube([20, 20, 
 both('stella a U', G.soup(Manifold.cube([80, 80, 20], true).subtract(Manifold.cube([40, 80, 30], true).translate([0, 20, 0]))));
 both('grande', G.soup(Manifold.cube([240, 240, 60], true)), r => assert(r.warn.some(w => w.k === 'grande')));
 // mesh aperta: manca un triangolo
-both('mesh aperta', cube.slice(9), r => { assert(!r.watertight); if (r.fill && r.screws) console.log('   volume modello dai raggi', r.modelVol.toFixed(0)); });
+both('mesh aperta', cube.slice(9), r => { assert(!r.watertight); if (r.fill) console.log('   volume modello dai raggi', r.modelVol.toFixed(0)); });
 // orientamento: mezza sfera girata a caso
 const rot = G.soup(Manifold.sphere(30, 128).trimByPlane([0, 0, 1], 0).rotate([37, 112, 20])), f = G.findFlat(rot), b = G.bounds(G.layDown(rot, f.normal));
 near(b.size[2], 30, 0.01, 'altezza dopo auto-orientamento');

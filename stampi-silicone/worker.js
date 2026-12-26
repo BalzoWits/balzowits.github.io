@@ -1,5 +1,5 @@
 import Module from './vendor/manifold.js';
-import * as G from './geom.js?v=1';
+import * as G from './geom.js?v=2';
 
 const ready = Module().then(W => { W.setup(); return W; });
 

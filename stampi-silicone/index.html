@@ -126,9 +126,9 @@ input[type=range]{accent-color:var(--accent);width:100%;height:32px}input[type=c
     <li><b>Stampa.</b> I file sono già orientati. Il contenitore non richiede supporti; il modello solo se ha sbalzi. 3–4 perimetri bastano per la tenuta.</li>
     <li><b>Leviga il modello.</b> Il silicone copia anche le linee di stampa: stucco o primer, carta abrasiva, poi distaccante.</li>
     <li><b>Prova il silicone.</b> Quello al platino può non indurire su alcuni primer, vernici e resine: fai una goccia di prova.</li>
-    <li><b>Chiudi.</b> <span id="s-screw"></span></li>
+    <li><b>Chiudi.</b> Appoggia le pareti sulla base: il cordolo le centra. Passa un filo continuo di colla a caldo all’esterno, sul gradino lungo tutto il giunto.</li>
     <li><b>Cola.</b> Versa a filo in un angolo, dal lato aperto, e fermati 5 mm sotto il bordo. Prima spennella un velo sul modello per evitare bolle.</li>
-    <li><b>Sforma.</b> Svita, sfila il contenitore verso l'alto e stacca il silicone dalla base piegandolo.</li>
+    <li><b>Sforma.</b> Stacca la colla (un po’ di alcol isopropilico aiuta), sfila il contenitore verso l’alto e stacca il silicone dalla base piegandolo.</li>
     <li><b>Usa lo stampo.</b> Capovolgilo: la faccia che era in alto ora poggia sul piano e l’impronta è aperta verso di te. Cola in piano.</li>
     <li><b>Resina e cemento.</b> Il cemento è abrasivo e alcalino, la resina scalda: usa un distaccante adatto e aspettati che lo stampo si consumi.</li>
   </ol>
@@ -140,7 +140,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
-import { findFlat, layDown, bounds, stl } from './geom.js?v=1';
+import { findFlat, layDown, bounds, stl } from './geom.js?v=2';
 
 const $ = id => document.getElementById(id);
 const nf = (v, d = 0) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -151,7 +151,7 @@ let pos = null, name = '', isDemo = true, res = null, stale = true;
 // ---------- calcolo nel worker ----------
 let worker, seq = 0; const wait = new Map();
 const spawn = () => {
-  worker = new Worker('./worker.js?v=1', { type: 'module' });
+  worker = new Worker('./worker.js?v=2', { type: 'module' });
   worker.onmessage = ({ data }) => { const w = wait.get(data.id); wait.delete(data.id); if (w) data.error ? w[1](new Error(data.error)) : w[0](data.out); };
   worker.onerror = () => { for (const w of wait.values()) w[1](new Error('Il motore di calcolo non è partito.')); wait.clear(); };
 };
@@ -258,7 +258,7 @@ function show() {
   $('dims').textContent = res.size.map(v => nf(v, 1)).join(' × ') + ' mm, volume ' + nf(res.modelVol / 1000, 1) + ' cm³';
   $('warn').replaceChildren(...res.warn.sort((a, b) => !!b.bad - !!a.bad).map(w => { const p = document.createElement('p'); p.textContent = WARN[w.k](w); if (w.bad) p.className = 'bad'; return p; }));
   $('print').textContent = ['Base', 'Contenitore'].map((n, i) => n + ' ' + res.dims[i].map(v => nf(v)).join(' × ') + ' mm').join('. ') + '.';
-  $('s-screw').textContent = `${res.screws} viti M4 × 16 con dado e rondella. Il cordolo centra i pezzi; sigilla il giunto con colla a caldo o plastilina.`;
+
   buttons(); figures();
 }
 function figures() {

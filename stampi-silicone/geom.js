@@ -6,7 +6,7 @@ export const LIP_H = 2;        // cordolo della base che centra il contenitore
 export const LIP_W = 1.6;
 export const LIP_GAP = 0.2;    // gioco tra cordolo e parete
 export const FREEBOARD = 5;    // bordo libero sopra il livello di colata
-const LUG_R = 6.5, LUG_H = 6, HOLE_R = 2.25, HEAD_R = 4.6;
+export const LEDGE = 4;        // gradino della base attorno alle pareti, per il filo di colla a caldo
 
 const len3 = (x, y, z) => Math.hypot(x, y, z);
 
@@ -235,24 +235,6 @@ function outline(W, g, dist, t) {
   return new CrossSection(outer, 'Positive').simplify(0.04);
 }
 
-// ---------- viti ----------
-
-const inPoly = (p, polys) => { let c = false; for (const l of polys) for (let i = 0, j = l.length - 1; i < l.length; j = i++) { const a = l[i], b = l[j]; if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
-const distPoly = (p, polys) => { let m = Infinity; for (const l of polys) for (let i = 0; i < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length], dx = b[0] - a[0], dy = b[1] - a[1], L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L)) : 0; m = Math.min(m, Math.hypot(p[0] - a[0] - u * dx, p[1] - a[1] - u * dy)); } return m; };
-
-function lugs(outer) {
-  const polys = outer.toPolygons(), l = polys[0], gap = HEAD_R + 0.6;
-  let L = 0; const seg = l.map((a, i) => { const b = l[(i + 1) % l.length], d = Math.hypot(b[0] - a[0], b[1] - a[1]); L += d; return d; });
-  const at = s => { s = ((s % L) + L) % L; let i = 0; while (i < seg.length - 1 && s > seg[i]) s -= seg[i++]; const a = l[i], b = l[(i + 1) % l.length], u = seg[i] ? s / seg[i] : 0, nx = (b[1] - a[1]) / (seg[i] || 1), ny = -(b[0] - a[0]) / (seg[i] || 1), x = a[0] + u * (b[0] - a[0]), y = a[1] + u * (b[1] - a[1]); return { wall: [x - nx, y - ny], c: [x + nx * gap, y + ny * gap] }; };
-  const n = Math.max(4, Math.min(12, Math.round(L / 80))), out = [];
-  for (let i = 0; i < n; i++) for (let k = 0; k < 24; k++) { // se il punto cade in una rientranza stretta, scorre lungo il bordo
-    const q = at(L * (i / n) + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * L / n / 26);
-    if (inPoly(q.c, polys) || distPoly(q.c, polys) < gap - 0.05 || out.some(o => Math.hypot(o.c[0] - q.c[0], o.c[1] - q.c[1]) < 2 * LUG_R)) continue;
-    out.push(q); break;
-  }
-  return out;
-}
-
 // ---------- stampo ----------
 
 /* Stampo aperto: base con il modello + pareti che seguono la sagoma, lato superiore tutto libero.
@@ -277,25 +259,19 @@ export function buildMold(W, pos, p) {
   const cav2 = outline(W, g, dist, te);
   const outer2 = cav2.offset(wall, 'Round', 2, 64).simplify(0.02);
   const fill = h + tTop;                       // livello di colata
-  const cyl = (r, z0, z1, c, n = 32) => Manifold.cylinder(z1 - z0, r, r, n).translate([c[0], c[1], z0]);
+
 
   const total = fill + FREEBOARD;
   const cavity = Manifold.extrude(cav2, fill); // silicone + modello
 
-  const L = lugs(outer2);
-  const lugSolid = Manifold.union(L.map(q => Manifold.hull([
-    cyl(LUG_R, 0, LUG_H, q.c), cyl(0.8, 0, Math.min(total, LUG_H + LUG_R * 2), q.wall, 8)])));
-  const lugCuts = Manifold.union(L.flatMap(q => [cyl(HOLE_R, -PLATE - 1, LUG_H + 1, q.c), cyl(HEAD_R, LUG_H, total + 1, q.c)]));
-
-  const shell = Manifold.extrude(outer2, total).add(lugSolid).subtract(lugCuts)
-    .subtract(Manifold.extrude(cav2, total + 2).translate([0, 0, -1]));
+  const shell = Manifold.extrude(outer2, total).subtract(Manifold.extrude(cav2, total + 2).translate([0, 0, -1]));
 
   // base con cordolo di centraggio
-  const plate2 = CrossSection.union([outer2, ...L.map(q => CrossSection.circle(LUG_R, 32).translate(q.c))]);
+  const plate2 = outer2.offset(LEDGE, 'Round', 2, 64);
   const lip2 = cav2.offset(-LIP_GAP, 'Round', 2, 64).subtract(cav2.offset(-LIP_GAP - LIP_W, 'Round', 2, 64));
   const lip = Manifold.extrude(lip2, LIP_H + 0.5).translate([0, 0, -0.5]);
   const plate = Manifold.extrude(plate2, PLATE).translate([0, 0, -PLATE]).add(lip);
-  const drill = Manifold.union(L.map(q => cyl(HOLE_R, -PLATE - 1, 1, q.c)));
+
 
   let base, silicone, modelVol, tunnels = 0;
   if (model) {
@@ -303,12 +279,12 @@ export function buildMold(W, pos, p) {
     const parts = joined.decompose().sort((a, b) => b.volume() - a.volume());
     if (parts.length > 1 && parts.slice(1).some(q => q.volume() > 1)) warn.push({ k: 'staccato', bad: true });
     tunnels = Math.max(0, parts[0].genus());
-    base = joined.subtract(drill);
+    base = joined;
     // il pezzo più grande: gli eventuali vuoti interni al modello non ricevono silicone
     const s = cavity.subtract(joined).decompose().sort((a, b) => b.volume() - a.volume())[0];
     silicone = s.volume(); modelVol = model.volume();
   } else {
-    base = plate.subtract(drill);
+    base = plate;
     modelVol = g.solid;
     silicone = cavity.volume() - modelVol - lip2.area() * LIP_H;
   }
@@ -328,7 +304,7 @@ export function buildMold(W, pos, p) {
   const boxVol = (size[0] + 2 * t) * (size[1] + 2 * t) * fill - modelVol;
   return {
     shell: A, base: B, cavity: soup(cavity), model: pos, dims, warn, total, fill,
-    size, modelVol, silicone, boxVol, screws: L.length, watertight: !!model, tunnels,
+    size, modelVol, silicone, boxVol, watertight: !!model, tunnels,
   };
 }
 
