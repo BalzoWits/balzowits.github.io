@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stampi in silicone</title>
+<meta name="description" content="Da un modello 3D con un lato piatto crea base e contenitore da stampare per fare lo stampo in silicone, con le quantità già calcolate.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3.5' fill='%23f3b8c6'/%3E%3Cpath d='M2.5 4h2v7h7V4h2v9h-11z' fill='%234b1d52'/%3E%3Cpath d='M5.2 10.3a2.8 2.8 0 0 1 5.6 0z' fill='%23c4214f'/%3E%3C/svg%3E">
+<script src="/torna.js" defer></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600&family=Figtree:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1b1420);--ink:light-dark(#2a1830,#f5eaf3);--soft:light-dark(#6d5a72,#bda9c0);--line:light-dark(#ddd0de,#443549);--stage:light-dark(#f3b8c6,#3c2036);--fig:light-dark(#4b1d52,#2d1233);--figink:#fff;--accent:light-dark(#c4214f,#ff7d9c);--onacc:light-dark(#fff,#2a0d18);--warn:light-dark(#fff0d6,#46340f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.num{font-family:"Familjen Grotesk",Figtree,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+h1{font-size:clamp(26px,3vw,34px)}h2{font-size:21px;margin-bottom:12px}
+p{margin:0}
+header{display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between;padding:16px max(16px,2.5vw)}
+.app{display:grid;grid-template-columns:minmax(0,1fr) 380px;background:var(--stage)}
+.stage{background:var(--stage);position:relative;height:clamp(420px,calc(100dvh - 90px),860px);position:sticky;top:0;touch-action:none}
+.stage canvas{display:block;width:100%;height:100%}
+.stage.drop::after{content:"Rilascia il file qui";position:absolute;inset:12px;border:3px dashed var(--accent);display:grid;place-items:center;font-size:24px;font-weight:600;background:color-mix(in srgb,var(--stage) 80%,transparent)}
+.views{position:absolute;left:16px;right:16px;bottom:16px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;background:var(--bg);border-radius:10px;padding:4px 14px}
+.views label.r{flex:1 1 170px;display:flex;align-items:center;gap:10px;min-height:44px}
+.tick{display:flex;align-items:center;gap:8px;min-height:44px;cursor:pointer}
+#status{position:absolute;left:16px;top:16px;max-width:calc(100% - 32px);background:var(--fig);color:var(--figink);padding:8px 14px;border-radius:10px}
+.side{background:var(--bg);padding:4px 24px 32px;display:grid;gap:0;align-content:start}
+.side section{padding:20px 0;border-top:1px solid var(--line)}.side section:first-child{border:0}
+button,select,input[type=number],.file{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 14px}
+button,.file{cursor:pointer;font-weight:500}button:hover,.file:hover{border-color:var(--accent)}
+.main{background:var(--accent);color:var(--onacc);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid var(--accent);outline-offset:2px}
+.file{display:inline-flex;align-items:center}.file input{position:absolute;opacity:0;width:1px;height:1px}
+input[type=range]{accent-color:var(--accent);width:100%;height:32px}input[type=checkbox]{accent-color:var(--accent);width:20px;height:20px;flex:none}
+.f{display:grid;grid-template-columns:minmax(0,1fr) 116px;gap:4px 12px;align-items:center;margin-top:10px}
+.f input,.f select{width:100%;padding:8px 10px}.f small,small{color:var(--soft);font-size:14px;line-height:1.4}.f small{grid-column:1/-1}
+.f.w{grid-template-columns:minmax(0,1fr) 190px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#warn p{background:var(--warn);border-radius:8px;padding:10px 14px;margin-top:8px;font-size:15px}
+#warn p.bad{background:var(--accent);color:var(--onacc)}
+.fig{background:var(--fig);color:var(--figink);padding:clamp(28px,4vw,52px) max(16px,2.5vw)}
+.fig>div,.how>div{max-width:1240px;margin:auto}
+.big{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:24px;margin-bottom:32px}
+.big .num{font-size:clamp(32px,4vw,48px)}.big span{display:block;opacity:.85}
+.bars{display:grid;gap:10px}.bar{display:grid;grid-template-columns:170px minmax(0,1fr) 90px;gap:12px;align-items:center}
+.bar i{display:block;height:22px;background:#b98bbf;border-radius:3px}.bar.on i{background:#ff7d9c}.bar b{text-align:right}
+.how{padding:clamp(28px,4vw,52px) max(16px,2.5vw)}.how ol{margin:0;padding-left:22px;columns:2;column-gap:48px}.how li{margin-bottom:12px;break-inside:avoid;padding-left:4px}
+@media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.stage{position:relative;height:auto}.stage canvas{height:min(52vh,440px)}.views{position:static;border-radius:0;padding-inline:16px}.side{padding-inline:16px}.how ol{columns:1}}
+@media(max-width:560px){.bar{grid-template-columns:minmax(0,1fr) 90px}.bar i{grid-row:2;grid-column:1/-1}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script>
+</head>
+<body>
+<header>
+  <h1>Stampi in silicone</h1>
+  <div class="row" style="margin:0">
+    <label class="file main">Carica modello<input id="file" type="file" accept=".stl,.obj,.3mf"></label>
+    <button id="demo">Esempio</button>
+  </div>
+</header>
+
+<div class="app">
+  <div class="stage" id="stage">
+    <div id="status" role="status">Preparo l'esempio…</div>
+    <div class="views">
+      <label class="r">Apri <input id="explode" type="range" min="0" max="1" step="0.01" value="0.55"></label>
+      <label class="tick"><input id="v-shell" type="checkbox" checked>Contenitore</label>
+      <label class="tick"><input id="v-sil" type="checkbox" checked>Silicone</label>
+    </div>
+  </div>
+
+  <div class="side">
+    <section>
+      <h2>Modello</h2>
+      <p id="name"></p>
+      <small id="dims"></small>
+      <div class="f"><label for="unit">Unità del file</label><select id="unit"><option value="1">mm</option><option value="10">cm</option><option value="25.4">pollici</option><option value="1000">metri</option></select></div>
+      <div class="f"><label for="scale">Scala (%)</label><input id="scale" type="number" min="1" max="10000" step="1" value="100"></div>
+      <div class="f"><label for="sink">Taglio alla base (mm)</label><input id="sink" type="number" min="0" max="200" step="0.1" value="0.2"><small>Spiana il lato piatto e lo salda alla base.</small></div>
+      <div class="row"><button id="pick" aria-pressed="false">Scegli il lato piatto</button><button id="auto">Trova da solo</button><button id="flip">Capovolgi</button></div>
+    </section>
+    <section>
+      <h2>Contenitore</h2>
+      <small>Pareti che seguono la sagoma, lato superiore tutto aperto. Quel lato, capovolto, è la base dello stampo.</small>
+      <div class="f"><label for="t">Silicone ai lati (mm)</label><input id="t" type="number" min="4" max="30" step="0.5" value="8"><small>Per un 20A: 6–8 mm con resina, 10 mm o più con cemento o pezzi grandi.</small></div>
+      <div class="f"><label for="ttop">Silicone sopra il modello (mm)</label><input id="ttop" type="number" min="3" max="30" step="0.5" value="6"><small>Diventa il fondo dello stampo: poggia sul piano, quindi può essere più sottile dei lati.</small></div>
+      <div class="f"><label for="wall">Pareti (mm)</label><input id="wall" type="number" min="1.6" max="10" step="0.4" value="3.2"></div>
+    </section>
+    <section>
+      <h2>File da stampare</h2>
+      <div id="warn"></div>
+      <div class="row"><button id="dl-base" class="main" disabled>Base con modello</button><button id="dl-shell" class="main" disabled>Contenitore</button></div>
+      <p style="margin-top:12px"><small id="print"></small></p>
+      <p id="saved" role="status"></p>
+    </section>
+  </div>
+</div>
+
+<div class="fig"><div>
+  <div class="big">
+    <div><span>Silicone da preparare</span><div class="num" id="o-g">–</div><span id="o-ml"></span></div>
+    <div><span id="l-a">Parte A</span><div class="num" id="o-a">–</div></div>
+    <div><span id="l-b">Parte B</span><div class="num" id="o-b">–</div></div>
+    <div><span id="l-cast">Materiale per copia</span><div class="num" id="o-cast">–</div><span id="o-castml"></span></div>
+  </div>
+  <div class="bars" id="bars"></div>
+</div></div>
+
+<div class="how" style="padding-bottom:0"><div>
+  <h2>Materiali</h2>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:0 40px">
+    <div class="f"><label for="dens">Densità silicone (g/cm³)</label><input id="dens" type="number" min="0.8" max="2" step="0.01" value="1.10"><small>È sulla scheda tecnica del tuo 20A.</small></div>
+    <div class="f"><label for="waste">Margine scarti (%)</label><input id="waste" type="number" min="0" max="50" step="1" value="10"><small>Quello che resta nel bicchiere.</small></div>
+    <div class="f"><label for="ratio">B ogni 100 parti di A (in peso)</label><input id="ratio" type="number" min="0.5" max="200" step="0.5" value="100"><small>1:1 = 100, 10:1 = 10, catalizzatore al 2% = 2.</small></div>
+    <div class="f w"><label for="cast">Materiale da colare</label><select id="cast"><option value="1.1">Resina epossidica</option><option value="1.05">Resina poliuretanica</option><option value="2.1">Cemento o malta</option><option value="1.7">Gesso</option><option value="0.9">Cera</option></select><small>Densità medie: verifica quella del tuo prodotto.</small></div>
+    <div class="f"><label for="price">Prezzo silicone (€/kg)</label><input id="price" type="number" min="0" step="0.5" placeholder="–"><small id="cost">Facoltativo, per il costo dello stampo.</small></div>
+  </div>
+</div></div>
+
+<div class="how"><div>
+  <h2>Dalla stampa alla prima copia</h2>
+  <ol>
+    <li><b>Stampa.</b> I file sono già orientati. Il contenitore non richiede supporti; il modello solo se ha sbalzi. 3–4 perimetri bastano per la tenuta.</li>
+    <li><b>Leviga il modello.</b> Il silicone copia anche le linee di stampa: stucco o primer, carta abrasiva, poi distaccante.</li>
+    <li><b>Prova il silicone.</b> Quello al platino può non indurire su alcuni primer, vernici e resine: fai una goccia di prova.</li>
+    <li><b>Chiudi.</b> <span id="s-screw"></span></li>
+    <li><b>Cola.</b> Versa a filo in un angolo, dal lato aperto, e fermati 5 mm sotto il bordo. Prima spennella un velo sul modello per evitare bolle.</li>
+    <li><b>Sforma.</b> Svita, sfila il contenitore verso l'alto e stacca il silicone dalla base piegandolo.</li>
+    <li><b>Usa lo stampo.</b> Capovolgilo: la faccia che era in alto ora poggia sul piano e l’impronta è aperta verso di te. Cola in piano.</li>
+    <li><b>Resina e cemento.</b> Il cemento è abrasivo e alcalino, la resina scalda: usa un distaccante adatto e aspettati che lo stampo si consumi.</li>
+  </ol>
+</div></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
+import { findFlat, layDown, bounds, stl } from './geom.js?v=1';
+
+const $ = id => document.getElementById(id);
+const nf = (v, d = 0) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
+const grams = g => g >= 1000 ? nf(g / 1000, 2) + ' kg' : nf(g, g < 20 ? 1 : 0) + ' g';
+const FIELDS = ['unit', 'scale', 'sink', 't', 'ttop', 'wall', 'dens', 'waste', 'ratio', 'cast', 'price'];
+let pos = null, name = '', isDemo = true, res = null, stale = true;
+
+// ---------- calcolo nel worker ----------
+let worker, seq = 0; const wait = new Map();
+const spawn = () => {
+  worker = new Worker('./worker.js?v=1', { type: 'module' });
+  worker.onmessage = ({ data }) => { const w = wait.get(data.id); wait.delete(data.id); if (w) data.error ? w[1](new Error(data.error)) : w[0](data.out); };
+  worker.onerror = () => { for (const w of wait.values()) w[1](new Error('Il motore di calcolo non è partito.')); wait.clear(); };
+};
+spawn();
+const run = (job, args) => new Promise((ok, no) => { wait.set(++seq, [ok, no]); worker.postMessage({ id: seq, job, args }); });
+const status = t => { $('status').textContent = t || ''; $('status').hidden = !t; };
+
+// ---------- scena ----------
+const stage = $('stage'), scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 1, 6000);
+cam.up.set(0, 0, 1);
+const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+gl.setPixelRatio(Math.min(devicePixelRatio, 2)); gl.localClippingEnabled = true; stage.prepend(gl.domElement);
+const orbit = new OrbitControls(cam, gl.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb07a96, 2.1));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-120, -160, 260); scene.add(sun);
+const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, flatShading: true, ...o });
+const M = {
+  base: new THREE.Mesh(new THREE.BufferGeometry(), mat(0xfffaf2)),
+  sil: new THREE.Mesh(new THREE.BufferGeometry(), mat(0xe0406c, { transparent: true, opacity: .42, depthWrite: false, roughness: .35 })),
+  shell: new THREE.Mesh(new THREE.BufferGeometry(), mat(0x6a2b74, { side: THREE.DoubleSide, transparent: true, opacity: .9 })),
+};
+scene.add(M.base, M.sil, M.shell);
+const draw = () => gl.render(scene, cam);
+orbit.addEventListener('change', draw);
+const setGeo = (m, p) => { m.geometry.dispose(); m.geometry = new THREE.BufferGeometry(); m.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); m.geometry.computeVertexNormals(); };
+const sizer = new ResizeObserver(() => { const w = gl.domElement.clientWidth, h = gl.domElement.clientHeight; if (!w || !h) return; gl.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); draw(); });
+sizer.observe(gl.domElement);
+let framed = '';
+function layout() {
+  if (!res) return;
+  const e = +$('explode').value;
+  M.sil.position.z = e * res.total * .9;
+  M.shell.position.z = e * res.total * 2.3;
+  M.shell.visible = $('v-shell').checked; M.sil.visible = $('v-sil').checked;
+  draw();
+}
+function frame() {
+  const top = res.total * (1 + 2.3 * +$('explode').value), r = Math.hypot(...res.dims[0].slice(0, 2), top) / 2;
+  const d = r / Math.sin(cam.fov * Math.PI / 360) * Math.max(1, .9 / cam.aspect) * 1.02;
+  orbit.target.set(0, 0, top * .42);
+  cam.position.set(-d * .5, -d * .72, top * .42 + d * .42); cam.near = d / 50; cam.far = d * 10; cam.updateProjectionMatrix();
+  orbit.update();
+}
+
+// ---------- modello ----------
+function fromObject(o) {
+  const out = []; o.updateMatrixWorld(true);
+  o.traverse(m => { if (m.isMesh) { const g = (m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone()).applyMatrix4(m.matrixWorld); const a = g.attributes.position; for (let i = 0; i < a.count; i++) out.push(a.getX(i), a.getY(i), a.getZ(i)); } });
+  return new Float32Array(out);
+}
+async function load(file) {
+  status('Leggo ' + file.name + '…');
+  try {
+    const ext = file.name.split('.').pop().toLowerCase(), buf = await file.arrayBuffer();
+    let p;
+    if (ext === 'stl') p = new Float32Array(new STLLoader().parse(buf).attributes.position.array);
+    else if (ext === 'obj') p = fromObject(new OBJLoader().parse(new TextDecoder().decode(buf)));
+    else if (ext === '3mf') p = fromObject(new ThreeMFLoader().parse(buf));
+    else throw new Error('Formato non supportato: usa STL, OBJ o 3MF.');
+    if (!p.length || !p.every(Number.isFinite)) throw new Error('Il file non contiene una mesh leggibile.');
+    isDemo = false; name = file.name; $('unit').value = '1'; $('scale').value = 100;
+    use(p, true);
+  } catch (e) { status(/^(Formato|Il file)/.test(e.message) ? e.message : 'Non riesco ad aprire il file: sembra danneggiato o non è un vero ' + file.name.split('.').pop().toUpperCase() + '.'); }
+}
+function use(p, auto) {
+  if (auto) { const f = findFlat(p); if (f) p = layDown(p, f.normal); }
+  pos = p; framed = ''; update();
+}
+const num = id => { const e = $(id), v = parseFloat(e.value); return Number.isFinite(v) ? Math.min(+(e.max || 1e9), Math.max(+(e.min || 0), v)) : +e.defaultValue || 0; };
+const factor = () => num('scale') / 100 * $('unit').value;
+
+let timer, run_id = 0;
+const update = () => { stale = true; buttons(); clearTimeout(timer); timer = setTimeout(compute, 350); };
+async function compute() {
+  if (!pos) return;
+  const id = ++run_id, big = Math.max(...bounds(pos).size) * factor();
+  $('name').textContent = isDemo ? 'Fiore di esempio' : name;
+  if (big > 1000) { res = null; clearFig(); status('Il modello misura ' + nf(big) + ' mm: controlla unità e scala.'); return; }
+  if (big < 3) { res = null; clearFig(); status('Il modello misura ' + nf(big, 2) + ' mm: controlla unità e scala.'); return; }
+  // un calcolo già superato si interrompe riavviando il worker
+  if (wait.size) { worker.terminate(); wait.clear(); spawn(); }
+  status('Calcolo lo stampo…');
+  try {
+    const out = await run('mold', { pos, scale: factor(), sink: num('sink'), params: { t: num('t'), tTop: num('ttop'), wall: num('wall') } });
+    if (id !== run_id) return;
+    res = out; stale = false;
+    setGeo(M.base, res.base); setGeo(M.sil, res.cavity); setGeo(M.shell, res.shell);
+    layout(); const key = name + res.size.map(Math.round); if (framed !== key) { framed = key; frame(); }
+    show(); status('');
+  } catch (e) { if (id === run_id) { res = null; clearFig(); status('Calcolo non riuscito. ' + e.message); } }
+}
+const clearFig = () => { for (const i of ['o-g', 'o-a', 'o-b', 'o-cast']) $(i).textContent = '–'; for (const i of ['o-ml', 'o-castml', 'dims', 'print']) $(i).textContent = ''; $('bars').replaceChildren(); $('warn').replaceChildren(); for (const m of Object.values(M)) setGeo(m, new Float32Array(0)); draw(); buttons(); };
+
+// ---------- risultati ----------
+const WARN = {
+  mesh: () => 'La mesh non è chiusa. Le quantità sono stimate e il modello è solo accostato alla base: riparala nello slicer prima di stampare.',
+  staccato: () => 'Una parte del modello non tocca la base. Aumenta il taglio alla base o cambia lato piatto.',
+  anello: () => 'Il modello forma un anello chiuso con la base: il silicone ci resterebbe incastrato. Chiudi il foro nel modello o prevedi di tagliare lo stampo.',
+  sottosquadri: w => `Ci sono sottosquadri (silicone sotto gli sbalzi: ${nf(w.pct * 100)}% del volume del modello). ${w.pct > .35 ? 'Sono marcati: con pezzi rigidi probabilmente servirà un taglio nello stampo.' : 'Di solito un 20A si piega abbastanza da sformare.'}`,
+  appoggio: () => 'Il modello poggia su un’area piccola. Controlla di aver scelto il lato piatto giusto o aumenta il taglio alla base.',
+  grande: () => 'Almeno un pezzo supera 25 × 25 × 25 cm. Riduci la scala.',
+};
+function show() {
+  $('dims').textContent = res.size.map(v => nf(v, 1)).join(' × ') + ' mm, volume ' + nf(res.modelVol / 1000, 1) + ' cm³';
+  $('warn').replaceChildren(...res.warn.sort((a, b) => !!b.bad - !!a.bad).map(w => { const p = document.createElement('p'); p.textContent = WARN[w.k](w); if (w.bad) p.className = 'bad'; return p; }));
+  $('print').textContent = ['Base', 'Contenitore'].map((n, i) => n + ' ' + res.dims[i].map(v => nf(v)).join(' × ') + ' mm').join('. ') + '.';
+  $('s-screw').textContent = `${res.screws} viti M4 × 16 con dado e rondella. Il cordolo centra i pezzi; sigilla il giunto con colla a caldo o plastilina.`;
+  buttons(); figures();
+}
+function figures() {
+  if (!res) return;
+  const ml = res.silicone / 1000 * (1 + num('waste') / 100), g = ml * num('dens'), r = num('ratio'), a = g * 100 / (100 + r);
+  $('o-g').textContent = grams(g); $('o-ml').textContent = `${nf(ml)} ml, di cui ${nf(res.silicone / 1000)} nello stampo`;
+  $('o-a').textContent = grams(a); $('o-b').textContent = grams(g - a);
+  const c = $('cast'); $('l-cast').textContent = c.selectedOptions[0].text + ' per copia';
+  $('o-cast').textContent = grams(res.modelVol / 1000 * c.value); $('o-castml').textContent = nf(res.modelVol / 1000) + ' ml, senza scarti';
+  const pr = parseFloat($('price').value);
+  $('cost').textContent = pr > 0 ? 'Silicone per questo stampo: ' + nf(g / 1000 * pr, 2) + ' €' : 'Facoltativo, per il costo dello stampo.';
+  const rows = [['Scatola rettangolare', res.boxVol], ['Questo stampo', res.silicone]];
+  const max = Math.max(...rows.map(q => q[1]));
+  $('bars').innerHTML = rows.map(([n, v], i) => `<div class="bar${i === rows.length - 1 ? ' on' : ''}"><span>${n}</span><i style="width:${v / max * 100}%"></i><b>${nf(v / 1000)} ml</b></div>`).join('');
+}
+
+// ---------- download ----------
+let saver; const local = !window.claude?.use;
+if (!local) window.claude.use('downloads').then(d => { saver = d; buttons(); }, () => { saver = null; buttons(); });
+function buttons() { const off = !res || stale || (!local && !saver); $('dl-base').disabled = $('dl-shell').disabled = off; if (saver === null) $('saved').textContent = 'Il download non è disponibile in questa vista.'; }
+async function save(kind) {
+  const stem = (isDemo ? 'fiore' : name.replace(/\.[^.]+$/, '')).replace(/[^\w-]+/g, '_') || 'modello', fn = `${stem}_${kind}.stl`;
+  const blob = new Blob([stl(kind === 'base' ? res.base : res.shell)], { type: 'model/stl' });
+  $('saved').textContent = '';
+  if (local) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return; }
+  try { await saver.save({ filename: fn, data: blob }); $('saved').textContent = 'Salvato: ' + fn; }
+  catch (e) { $('saved').textContent = e.code === 'declined' ? 'Download annullato.' : 'Download non riuscito (' + (e.code || e.message) + '). Riprova.'; }
+}
+$('dl-base').onclick = () => save('base'); $('dl-shell').onclick = () => save('contenitore');
+
+// ---------- comandi ----------
+$('file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drop'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) stage.classList.remove('drop'); });
+addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drop'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
+$('explode').oninput = layout; $('v-shell').onchange = $('v-sil').onchange = layout;
+$('auto').onclick = () => pos && use(pos, true);
+$('flip').onclick = () => pos && use(layDown(pos, [0, 0, 1]), false);
+let picking = false;
+const pick = on => { picking = on; $('pick').setAttribute('aria-pressed', on); $('pick').textContent = on ? 'Annulla scelta' : 'Scegli il lato piatto'; if (on) { M.shell.visible = M.sil.visible = false; draw(); status('Ruota la vista e tocca la faccia da appoggiare.'); } else { layout(); status(''); } };
+$('pick').onclick = () => { if (res) { if (!picking) setGeo(M.base, res.model); else setGeo(M.base, res.base); pick(!picking); } };
+let down; const ray = new THREE.Raycaster();
+gl.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
+gl.domElement.addEventListener('pointerup', e => {
+  if (!picking || !down || Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 6) return;
+  const b = gl.domElement.getBoundingClientRect();
+  ray.setFromCamera(new THREE.Vector2((e.clientX - b.x) / b.width * 2 - 1, 1 - (e.clientY - b.y) / b.height * 2), cam);
+  const h = ray.intersectObject(M.base)[0]; if (!h) return;
+  pick(false); use(layDown(pos, h.face.normal.toArray()), false);
+});
+const store = () => { try { localStorage.setItem('stampi', JSON.stringify(Object.fromEntries(['t', 'ttop', 'wall', 'dens', 'waste', 'ratio', 'cast', 'price'].map(i => [i, $(i).value])))); } catch {} };
+for (const i of FIELDS) $(i).addEventListener('input', () => { store(); ['dens', 'waste', 'ratio', 'cast', 'price'].includes(i) ? figures() : update(); });
+const example = async () => { status('Preparo l’esempio…'); try { const p = await run('demo'); isDemo = true; name = 'fiore'; $('unit').value = '1'; $('scale').value = 100; use(p, false); } catch (e) { status(e.message); } };
+$('demo').onclick = example;
+
+// ---------- avvio: ripristina impostazioni e, dopo un aggiornamento della pagina, il modello ----------
+try { const s = JSON.parse(localStorage.getItem('stampi') || '{}'); for (const k in s) if (FIELDS.includes(k) && $(k)) $(k).value = s[k]; } catch {}
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ v: Object.fromEntries(FIELDS.map(i => [i, $(i).value])), name, isDemo, pos: !isDemo && pos && pos.length < 9e5 ? Array.from(pos) : null }));
+const start = d => {
+  if (d?.v) { for (const k in d.v) if ($(k)) $(k).value = d.v[k]; }
+  if (d?.pos) { isDemo = false; name = d.name; use(new Float32Array(d.pos), false); } else if (!pos) example();
+};
+hot?.ready ? hot.ready(start) : start(hot?.data);
+</script>
+</body>
+</html>
