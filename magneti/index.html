@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Magneti nelle stampe 3D</title>
+<meta name="description" content="Inserisci magneti nascosti nei modelli da stampare in 3D: posizionamento automatico, pezzi che si attaccano e layer di pausa già calcolato">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css?v=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23dfa73c'/%3E%3Cpath d='M3 3h3v6a2 2 0 0 0 4 0V3h3v6A5 5 0 0 1 3 9z' fill='%23c81e2e'/%3E%3Cpath d='M3 3h3v2.5H3zM10 3h3v2.5h-3z' fill='%23fff'/%3E%3C/svg%3E">
+<script src="/torna.js" defer></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js", "fflate": "./lib/fflate.js", "manifold-3d": "./lib/manifold.js" } }</script>
+</head>
+<body>
+<header>
+  <h1>Magneti nelle stampe 3D</h1>
+  <button id="open" class="main">Apri STL o 3MF</button>
+  <input id="file" type="file" accept=".stl,.3mf" hidden>
+</header>
+<main>
+  <section id="view" aria-label="Vista 3D del pezzo">
+    <canvas id="gl" tabindex="0" aria-label="Pezzo in 3D: clicca sulla faccia sotto per aggiungere un magnete"></canvas>
+    <div class="bar top">
+      <div class="seg" id="who" role="group" aria-label="Pezzo mostrato" hidden>
+        <button id="p0">Pezzo A</button><button id="p1">Pezzo B</button>
+      </div>
+      <div class="seg" role="group" aria-label="Strumento">
+        <button id="t-mag" aria-pressed="true">Metti magnete</button>
+        <button id="t-face" aria-pressed="false">Scegli faccia sotto</button>
+      </div>
+      <div class="seg" role="group" aria-label="Annulla e ripeti">
+        <button id="undo">Annulla</button><button id="redo">Ripeti</button>
+      </div>
+      <p id="hint" role="status">Carico il motore 3D…</p>
+    </div>
+    <div class="bar bottom">
+      <p id="info"></p>
+      <div class="seg" role="group" aria-label="Punto di vista">
+        <button id="v-under">Da sotto</button><button id="v-top">Da sopra</button><button id="v-iso">Di lato</button>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <section id="objbox" hidden>
+      <label for="obj">Oggetto del 3MF</label><select id="obj"></select>
+    </section>
+    <section>
+      <h2 id="pausetitle"></h2>
+      <svg id="sec" role="img" aria-label="Sezione dei layer attorno al magnete"></svg>
+      <ul id="pauses"></ul>
+    </section>
+    <section>
+      <h2>Posiziona da solo</h2>
+      <div class="chips" id="auto" role="group" aria-label="Quanti magneti posizionare"></div>
+      <p class="note" id="autonote"></p>
+    </section>
+    <section>
+      <h2>Due pezzi che si attaccano</h2>
+      <p class="note" id="pairnote"></p>
+      <div id="pair" hidden>
+        <div class="grid">
+          <label>Sposta B in X <span><input id="ox" type="number" step="0.5" inputmode="decimal"> mm</span></label>
+          <label>Sposta B in Y <span><input id="oy" type="number" step="0.5" inputmode="decimal"> mm</span></label>
+        </div>
+        <div class="acts"><button id="turn">Ruota B di 90°</button><button id="realign">Riallinea</button><button id="dropb">Togli pezzo B</button></div>
+      </div>
+      <button id="addb">Aggiungi il secondo pezzo</button>
+      <input id="bfile" type="file" accept=".stl,.3mf" hidden>
+    </section>
+    <section>
+      <h2>Magnete</h2>
+      <div class="chips" id="presets"></div>
+      <div class="grid">
+        <label>Diametro <span><input id="d" type="number" min="1" max="60" step="0.1" inputmode="decimal"> mm</span></label>
+        <label>Altezza <span><input id="t" type="number" min="0.5" max="30" step="0.1" inputmode="decimal"> mm</span></label>
+        <label>X dal centro <span><input id="x" type="number" step="0.5" inputmode="decimal"> mm</span></label>
+        <label>Y dal centro <span><input id="y" type="number" step="0.5" inputmode="decimal"> mm</span></label>
+      </div>
+      <div class="acts" id="acts">
+        <button id="pol"></button><button id="center">Centra</button><button id="mx">Specchia X</button><button id="my">Specchia Y</button><button id="four">Ai 4 angoli</button><button id="del">Elimina</button>
+      </div>
+      <ul id="list"></ul>
+    </section>
+    <section>
+      <h2>Layer e tolleranze</h2>
+      <div class="grid">
+        <label>Primo layer <span><input id="h1" type="number" min="0.05" max="1" step="0.01" inputmode="decimal"> mm</span></label>
+        <label>Altri layer <span><input id="h" type="number" min="0.04" max="1" step="0.01" inputmode="decimal"> mm</span></label>
+        <label>Layer sotto il magnete <span><input id="skin" type="number" min="1" max="20" step="1" inputmode="numeric"></span></label>
+        <label>Gioco sul diametro <span><input id="gapD" type="number" min="-0.3" max="2" step="0.05" inputmode="decimal"> mm</span></label>
+        <label>Gioco minimo sopra <span><input id="gapZ" type="number" min="0" max="2" step="0.05" inputmode="decimal"> mm</span></label>
+        <label>Parete minima <span><input id="wall" type="number" min="0" max="10" step="0.1" inputmode="decimal"> mm</span></label>
+      </div>
+    </section>
+    <section id="out">
+      <h2>Esporta</h2>
+      <p id="warn" role="status"></p>
+      <button id="stl" class="main">Scarica STL</button>
+      <button id="mf" class="main">Scarica 3MF con pausa</button>
+      <p id="mfwhy"></p>
+      <button id="prof">Carica profilo da un progetto Bambu</button>
+      <input id="pfile" type="file" accept=".3mf" hidden>
+    </section>
+  </aside>
+</main>
+<script type="module" src="app.js?v=1"></script>
+</body>
+</html>
