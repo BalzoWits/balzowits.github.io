@@ -322,7 +322,7 @@ export function centroid(ps) {
 }
 const CS = (M, ps) => new M.CrossSection(ps, 'EvenOdd');
 export function common(M, a, b) { const p = CS(M, a), q = CS(M, b), r = p.intersect(q), o = r.toPolygons(); [p, q, r].forEach(s => s.delete()); return o; }
-export function overlap(M, a, b, al) { const m = Math.min(centroid(a).area, centroid(b).area); return m ? centroid(common(M, a, polysToA(b, al))).area / m : 0; }
+export function overlap(M, a, b, al) { const m = Math.max(centroid(a).area, centroid(b).area); return m ? centroid(common(M, a, polysToA(b, al))).area / m : 0; }
 // Centra le due facce e prova i quattro quarti di giro, tenendo quello che combacia meglio.
 export function align(M, a, b) {
   const ca = centroid(a), cb = centroid(b); let best = null;
@@ -373,4 +373,57 @@ export function autoPlace(M, { solidA, solidB, al }, mag, n, c) {
   if (solidB) { zone = common(M, zone, polysToA(region(M, solidB, mag, c), al)); face = common(M, face, polysToA(contact(solidB), al)); }
   const cc = centroid(face), pts = scatter(zone, cc, n, 2 * plan(mag, 0, c).r + c.wall + .02);
   return { pts, center: cc, off: pts.length ? Math.hypot(pts[0].x - cc.x, pts[0].y - cc.y) : 0 };
+}
+
+/* ---------- orientamento automatico ---------- */
+// Facce piane su cui il pezzo può appoggiare, dalla più grande.
+export function flatFaces({ pos, idx }, max = 5) {
+  const m = new Map();
+  for (let i = 0; i < idx.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map(k => idx[i + k] * 3), e = [0, 1, 2].map(k => pos[b + k] - pos[a + k]), f = [0, 1, 2].map(k => pos[c + k] - pos[a + k]);
+    const n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n); if (l < 1e-9) continue;
+    const u = n.map(v => v / l), d = u[0] * pos[a] + u[1] * pos[a + 1] + u[2] * pos[a + 2], key = u.map(v => Math.round(v * 50)).join() + ',' + Math.round(d * 10);
+    const q = m.get(key) || { n: [0, 0, 0], area: 0 }; q.area += l / 2; n.forEach((v, k) => q.n[k] += v); m.set(key, q);
+  }
+  const out = [];
+  for (const q of [...m.values()].sort((a, b) => b.area - a.area).slice(0, 40)) {
+    const l = Math.hypot(...q.n), n = q.n.map(v => v / l); let far = -Infinity, sum = 0;
+    for (let i = 0; i < pos.length; i += 3) far = Math.max(far, n[0] * pos[i] + n[1] * pos[i + 1] + n[2] * pos[i + 2]);
+    for (let i = 0; i < idx.length; i += 3) { const [a, b, c] = [0, 1, 2].map(k => idx[i + k] * 3); if ([a, b, c].every(v => n[0] * pos[v] + n[1] * pos[v + 1] + n[2] * pos[v + 2] > far - .03)) { const e = [0, 1, 2].map(k => pos[b + k] - pos[a + k]), f = [0, 1, 2].map(k => pos[c + k] - pos[a + k]); sum += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2; } }
+    if (sum > q.area * .5 && !out.some(o => o.n[0] * n[0] + o.n[1] * n[1] + o.n[2] * n[2] > .999)) out.push({ n, area: sum });
+    if (out.length === max) break;
+  }
+  return out;
+}
+// Rotazione che porta la normale n verso il piatto (convenzione di applyMat).
+export function layDown(n) {
+  if (n[2] < -.9999) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const w = n.map(v => -v), k = [0, 1, 2].reduce((a, b) => Math.abs(n[b]) < Math.abs(n[a]) - 1e-6 ? b : a), u = [0, 1, 2].map(i => (i === k ? 1 : 0) - n[k] * n[i]), l = Math.hypot(...u);
+  for (let i = 0; i < 3; i++) u[i] /= l;
+  const v = [w[1] * u[2] - w[2] * u[1], w[2] * u[0] - w[0] * u[2], w[0] * u[1] - w[1] * u[0]];
+  return [0, 1, 2].flatMap(i => [u[i], v[i], w[i]]);
+}
+export const spin = (r, deg) => { const c = Math.cos(deg * Math.PI / 180), s = Math.sin(deg * Math.PI / 180); return [0, 1, 2].flatMap(i => [c * r[i * 3] - s * r[i * 3 + 1], s * r[i * 3] + c * r[i * 3 + 1], r[i * 3 + 2]]); };
+// Un pezzo: tiene l'orientamento del file se appoggia bene, altrimenti usa la faccia più grande.
+export function bestFace(m) {
+  const f = flatFaces(m); if (!f.length) return [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  const now = f.find(q => q.n[2] < -.999); return layDown((now && now.area > f[0].area * .6 ? now : f[0]).n);
+}
+// Due pezzi: cerca le due facce piane che combaciano, anche se ruotate di un angolo qualsiasi.
+export function matchPair(M, A, B) {
+  const poses = m => flatFaces(m).map(f => { const rot = layDown(f.n), s = solidOf(M, orient(m, rot)); if (!s) return null; const c = CS(M, contact(s)), d = c.simplify(.05), face = d.toPolygons(); [s, c, d].forEach(q => q.delete()); return { rot, face, area: centroid(face).area, now: f.n[2] < -.999 }; }).filter(Boolean);
+  const turn = (ps, d) => { const c = Math.cos(d * Math.PI / 180), s = Math.sin(d * Math.PI / 180); return ps.map(p => p.map(([x, y]) => [c * x - s * y, s * x + c * y])); };
+  const fit = (a, b, d) => { const t = turn(b, d); return overlap(M, a, t, align(M, a, t)); };
+  const pa = poses(A), pb = poses(B), pairs = pa.flatMap(a => pb.map(b => ({ a, b, k: Math.min(a.area, b.area) / Math.max(a.area, b.area) }))).filter(p => p.k > .02).sort((p, q) => Math.min(q.a.area, q.b.area) - Math.min(p.a.area, p.b.area)).slice(0, 12);
+  let best = null, tries = 0;
+  for (const p of pairs) {
+    let v = fit(p.a.face, p.b.face, 0), d = 0;
+    if (v < .97 && p.k > .8 && tries++ < 4) {
+      for (let t = 5; t < 90; t += 5) { const q = fit(p.a.face, p.b.face, t); if (q > v + .01) { v = q; d = t; } }
+      if (d) for (const st of [2, 1, .5, .2, .1]) for (const t of [d - st, d + st]) { const q = fit(p.a.face, p.b.face, t); if (q > v) { v = q; d = t; } }
+    }
+    const score = Math.min(p.a.area, p.b.area) * (v > .95 ? 3 : 1) * v * (1 + (p.a.now + p.b.now) * .01);
+    if (!best || score > best.score) best = { score, v, rots: [p.a.rot, d ? spin(p.b.rot, d) : p.b.rot] };
+  }
+  return best;
 }
