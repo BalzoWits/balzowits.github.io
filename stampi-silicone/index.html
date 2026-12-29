@@ -47,6 +47,13 @@ input[type=range]{accent-color:var(--accent);width:100%;height:32px}input[type=c
 .big .num{font-size:clamp(32px,4vw,48px)}.big span{display:block;opacity:.85}
 .bars{display:grid;gap:10px}.bar{display:grid;grid-template-columns:170px minmax(0,1fr) 90px;gap:12px;align-items:center}
 .bar i{display:block;height:22px;background:#b98bbf;border-radius:3px}.bar.on i{background:#ff7d9c}.bar b{text-align:right}
+dialog{border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding:24px;width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:#1b1420b3}#d-save{width:min(460px,calc(100vw - 24px))}#d-save form{display:grid;gap:10px}
+input[type=text]{font:inherit;min-height:44px;width:100%;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:8px 12px}
+.top,.acc{display:flex;gap:12px;align-items:center;justify-content:space-between}.top h2{margin:0}.acc{flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line)}
+.item{display:grid;grid-template-columns:112px minmax(0,1fr);gap:4px 16px;padding:18px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.item img,.item .ph{width:112px;height:84px;object-fit:cover;border-radius:8px;background:var(--stage)}.item b{font-size:18px;overflow-wrap:anywhere}
+.item dl{display:flex;flex-wrap:wrap;gap:4px 22px;margin:8px 0 0}.item dt{font-size:14px;color:var(--soft)}.item dd{margin:0;font-weight:600;font-size:20px}.item .row{grid-column:1/-1}
 .how{padding:clamp(28px,4vw,52px) max(16px,2.5vw)}.how ol{margin:0;padding-left:22px;columns:2;column-gap:48px}.how li{margin-bottom:12px;break-inside:avoid;padding-left:4px}
 @media(max-width:900px){.app{grid-template-columns:minmax(0,1fr)}.stage{position:relative;height:auto}.stage canvas{height:min(52vh,440px)}.views{position:static;border-radius:0;padding-inline:16px}.side{padding-inline:16px}.how ol{columns:1}}
 @media(max-width:560px){.bar{grid-template-columns:minmax(0,1fr) 90px}.bar i{grid-row:2;grid-column:1/-1}}
@@ -59,6 +66,8 @@ input[type=range]{accent-color:var(--accent);width:100%;height:32px}input[type=c
   <div class="row" style="margin:0">
     <label class="file main">Carica modello<input id="file" type="file" accept=".stl,.obj,.3mf"></label>
     <button id="demo">Esempio</button>
+    <button id="save" disabled>Salva</button>
+    <button id="mine">I miei stampi</button>
   </div>
 </header>
 
@@ -98,6 +107,21 @@ input[type=range]{accent-color:var(--accent);width:100%;height:32px}input[type=c
     </section>
   </div>
 </div>
+
+<dialog id="d-save" aria-labelledby="ds-t"><form method="dialog" id="f-save">
+  <h2 id="ds-t">Salva lo stampo</h2>
+  <label for="s-name">Nome</label><input id="s-name" type="text" maxlength="80" required autocomplete="off">
+  <small>Vengono salvati nel tuo account il modello, le impostazioni e le quantità. Li vedi solo tu.</small>
+  <p id="s-msg" role="status"></p>
+  <div class="row"><button class="main" id="s-ok" value="ok">Salva</button><button id="s-new" value="new">Salva come nuovo</button><button type="button" id="s-no">Annulla</button></div>
+</form></dialog>
+
+<dialog id="d-mine" aria-labelledby="dm-t">
+  <div class="top"><h2 id="dm-t">I miei stampi</h2><button id="m-close">Chiudi</button></div>
+  <div class="acc"><span id="who"></span><button id="login" class="main">Accedi con Google</button><button id="logout" hidden>Esci</button></div>
+  <p id="m-msg" role="status"></p>
+  <div id="list"></div>
+</dialog>
 
 <div class="fig"><div>
   <div class="big">
@@ -140,7 +164,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
-import { findFlat, layDown, bounds, stl } from './geom.js?v=2';
+import { Cloud, pack, MAX_MODEL } from './cloud.js?v=3';
+import { findFlat, layDown, bounds, stl } from './geom.js?v=3';
 
 const $ = id => document.getElementById(id);
 const nf = (v, d = 0) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -151,7 +176,7 @@ let pos = null, name = '', isDemo = true, res = null, stale = true;
 // ---------- calcolo nel worker ----------
 let worker, seq = 0; const wait = new Map();
 const spawn = () => {
-  worker = new Worker('./worker.js?v=2', { type: 'module' });
+  worker = new Worker('./worker.js?v=3', { type: 'module' });
   worker.onmessage = ({ data }) => { const w = wait.get(data.id); wait.delete(data.id); if (w) data.error ? w[1](new Error(data.error)) : w[0](data.out); };
   worker.onerror = () => { for (const w of wait.values()) w[1](new Error('Il motore di calcolo non è partito.')); wait.clear(); };
 };
@@ -212,13 +237,14 @@ async function load(file) {
     else if (ext === '3mf') p = fromObject(new ThreeMFLoader().parse(buf));
     else throw new Error('Formato non supportato: usa STL, OBJ o 3MF.');
     if (!p.length || !p.every(Number.isFinite)) throw new Error('Il file non contiene una mesh leggibile.');
-    isDemo = false; name = file.name; $('unit').value = '1'; $('scale').value = 100;
+    isDemo = false; current = null; name = file.name; $('unit').value = '1'; $('scale').value = 100;
     use(p, true);
   } catch (e) { status(/^(Formato|Il file)/.test(e.message) ? e.message : 'Non riesco ad aprire il file: sembra danneggiato o non è un vero ' + file.name.split('.').pop().toUpperCase() + '.'); }
 }
+let current = null, posVer = 0; // salvataggio aperto e versione dei triangoli
 function use(p, auto) {
   if (auto) { const f = findFlat(p); if (f) p = layDown(p, f.normal); }
-  pos = p; framed = ''; update();
+  pos = p; posVer++; framed = ''; update();
 }
 const num = id => { const e = $(id), v = parseFloat(e.value); return Number.isFinite(v) ? Math.min(+(e.max || 1e9), Math.max(+(e.min || 0), v)) : +e.defaultValue || 0; };
 const factor = () => num('scale') / 100 * $('unit').value;
@@ -228,7 +254,7 @@ const update = () => { stale = true; buttons(); clearTimeout(timer); timer = set
 async function compute() {
   if (!pos) return;
   const id = ++run_id, big = Math.max(...bounds(pos).size) * factor();
-  $('name').textContent = isDemo ? 'Fiore di esempio' : name;
+  showName();
   if (big > 1000) { res = null; clearFig(); status('Il modello misura ' + nf(big) + ' mm: controlla unità e scala.'); return; }
   if (big < 3) { res = null; clearFig(); status('Il modello misura ' + nf(big, 2) + ' mm: controlla unità e scala.'); return; }
   // un calcolo già superato si interrompe riavviando il worker
@@ -238,6 +264,8 @@ async function compute() {
     const out = await run('mold', { pos, scale: factor(), sink: num('sink'), params: { t: num('t'), tTop: num('ttop'), wall: num('wall') } });
     if (id !== run_id) return;
     res = out; stale = false;
+    // stampo salvato e non modificato: valgono le quantità di quando è stato salvato
+    if (unchanged()) Object.assign(res, current.result);
     setGeo(M.base, res.base); setGeo(M.sil, res.cavity); setGeo(M.shell, res.shell);
     layout(); const key = name + res.size.map(Math.round); if (framed !== key) { framed = key; frame(); }
     show(); status('');
@@ -261,11 +289,12 @@ function show() {
 
   buttons(); figures();
 }
+const doses = (sil, p) => { const ml = sil / 1000 * (1 + p.waste / 100), g = ml * p.dens, a = g * 100 / (100 + p.ratio); return { ml, g, a, b: g - a }; };
 function figures() {
   if (!res) return;
-  const ml = res.silicone / 1000 * (1 + num('waste') / 100), g = ml * num('dens'), r = num('ratio'), a = g * 100 / (100 + r);
+  const { ml, g, a, b } = doses(res.silicone, { waste: num('waste'), dens: num('dens'), ratio: num('ratio') });
   $('o-g').textContent = grams(g); $('o-ml').textContent = `${nf(ml)} ml, di cui ${nf(res.silicone / 1000)} nello stampo`;
-  $('o-a').textContent = grams(a); $('o-b').textContent = grams(g - a);
+  $('o-a').textContent = grams(a); $('o-b').textContent = grams(b);
   const c = $('cast'); $('l-cast').textContent = c.selectedOptions[0].text + ' per copia';
   $('o-cast').textContent = grams(res.modelVol / 1000 * c.value); $('o-castml').textContent = nf(res.modelVol / 1000) + ' ml, senza scarti';
   const pr = parseFloat($('price').value);
@@ -278,7 +307,7 @@ function figures() {
 // ---------- download ----------
 let saver; const local = !window.claude?.use;
 if (!local) window.claude.use('downloads').then(d => { saver = d; buttons(); }, () => { saver = null; buttons(); });
-function buttons() { const off = !res || stale || (!local && !saver); $('dl-base').disabled = $('dl-shell').disabled = off; if (saver === null) $('saved').textContent = 'Il download non è disponibile in questa vista.'; }
+function buttons() { const off = !res || stale || (!local && !saver); $('dl-base').disabled = $('dl-shell').disabled = off; $('save').disabled = !res || stale; if (saver === null) $('saved').textContent = 'Il download non è disponibile in questa vista.'; }
 async function save(kind) {
   const stem = (isDemo ? 'fiore' : name.replace(/\.[^.]+$/, '')).replace(/[^\w-]+/g, '_') || 'modello', fn = `${stem}_${kind}.stl`;
   const blob = new Blob([stl(kind === 'base' ? res.base : res.shell)], { type: 'model/stl' });
@@ -311,8 +340,99 @@ gl.domElement.addEventListener('pointerup', e => {
 });
 const store = () => { try { localStorage.setItem('stampi', JSON.stringify(Object.fromEntries(['t', 'ttop', 'wall', 'dens', 'waste', 'ratio', 'cast', 'price'].map(i => [i, $(i).value])))); } catch {} };
 for (const i of FIELDS) $(i).addEventListener('input', () => { store(); ['dens', 'waste', 'ratio', 'cast', 'price'].includes(i) ? figures() : update(); });
-const example = async () => { status('Preparo l’esempio…'); try { const p = await run('demo'); isDemo = true; name = 'fiore'; $('unit').value = '1'; $('scale').value = 100; use(p, false); } catch (e) { status(e.message); } };
+const example = async () => { status('Preparo l’esempio…'); try { const p = await run('demo'); isDemo = true; current = null; name = 'fiore'; $('unit').value = '1'; $('scale').value = 100; use(p, false); } catch (e) { status(e.message); } };
 $('demo').onclick = example;
+
+// ---------- stampi salvati ----------
+const GEO = ['unit', 'scale', 'sink', 't', 'ttop', 'wall'], sig = () => GEO.map(i => $(i).value).join();
+const unchanged = () => !!current && current.posVer === posVer && current.sig === sig();
+const showName = () => { $('name').textContent = current ? current.name + (unchanged() ? '' : ' (modificato, non salvato)') : isDemo ? 'Fiore di esempio' : name; };
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; };
+const btn = (text, fn, cls) => { const b = el('button', text, cls); b.type = 'button'; b.onclick = () => fn(b); return b; };
+const day = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+const why = e => /permission/i.test(e.code + e.message) ? 'accesso negato, prova a uscire e rientrare.' : navigator.onLine ? e.message : 'manca la connessione.';
+const say = t => { $('m-msg').textContent = t || ''; };
+let saves = null, wantSave = false;
+const cloud = new Cloud({
+  onUser(u) {
+    saves = null; if (!u) { if (current) { current = null; showName(); } }
+    $('who').textContent = u ? u.name ? `${u.name} (${u.email})` : u.email : 'Accedi per salvare i tuoi stampi e ritrovarli su ogni dispositivo.';
+    $('login').hidden = !!u; $('logout').hidden = !u; say(u ? 'Carico i tuoi stampi…' : '');
+    if (u && wantSave) { wantSave = false; $('d-mine').close(); openSave(); }
+  },
+  onList(l) { saves = l; if (cloud.user) say(l.length ? '' : 'Non hai ancora salvato nessuno stampo.'); $('mine').textContent = l.length ? `I miei stampi (${l.length})` : 'I miei stampi'; drawList(); },
+  onError(e) { say('Non riesco a leggere i salvataggi: ' + why(e)); },
+});
+$('who').textContent = 'Accedi per salvare i tuoi stampi e ritrovarli su ogni dispositivo.';
+
+function drawList() {
+  $('list').replaceChildren(...(saves || []).map(m => {
+    let j; try { j = JSON.parse(m.json); } catch { return el('p', m.name + ': salvataggio illeggibile.'); }
+    const box = el('div', '', 'item'), thumb = el(/^data:image\/jpeg;/.test(m.thumb) ? 'img' : 'div', '', 'ph'), info = el('div'), dl = el('dl'), d = doses(j.result.silicone, j.p);
+    if (thumb.tagName === 'IMG') { thumb.src = m.thumb; thumb.alt = ''; }
+    for (const [k, v] of [['Silicone', d.g], ['Parte A', d.a], ['Parte B', d.b], [j.castName, j.result.modelVol / 1000 * j.p.cast]]) { const w = el('div'); w.append(el('dt', k), el('dd', grams(v))); dl.append(w); }
+    info.append(el('b', m.name), el('br'), el('small', `Salvato il ${day(m.updated)}. ${j.result.size.map(v => nf(v)).join(' × ')} mm${m.model ? '' : '. Solo quantità, modello troppo pesante'}`), dl);
+    const row = el('div', '', 'row');
+    if (m.model) row.append(btn('Apri', b => openSaved(m, j, b), 'main'));
+    row.append(btn('Rinomina', () => {
+      const i = el('input'); i.type = 'text'; i.maxLength = 80; i.value = m.name; i.setAttribute('aria-label', 'Nuovo nome');
+      const done = async () => { const n = i.value.trim(); if (!n) return i.focus(); try { await cloud.rename(m.id, n); if (current?.id === m.id) { current.name = n; showName(); } drawList(); } catch (e) { say('Non rinominato: ' + why(e)); } };
+      i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } };
+      row.replaceChildren(i, btn('Conferma', done, 'main'), btn('Annulla', drawList)); i.focus(); i.select();
+    }), btn('Elimina', () => row.replaceChildren(el('span', 'Eliminare questo stampo? Non si può annullare.'), btn('Elimina', async () => {
+      try { await cloud.remove(m.id); if (current?.id === m.id) { current = null; name = m.name; showName(); } } catch (e) { say('Non eliminato: ' + why(e)); }
+    }, 'main'), btn('Annulla', drawList))));
+    box.append(thumb, info, row); return box;
+  }));
+}
+async function openSaved(m, j, b) {
+  b.disabled = true; b.textContent = 'Apro…'; say('');
+  try {
+    const p = await cloud.model(m.id);
+    for (const i in j.p) if (FIELDS.includes(i)) $(i).value = j.p[i] ?? '';
+    isDemo = false; name = m.name; current = { id: m.id, name: m.name, created: m.created, bytes: m.model, result: j.result };
+    use(p, false); current.posVer = posVer; current.sig = sig(); showName();
+    $('d-mine').close();
+  } catch (e) { say('Non riesco ad aprirlo: ' + why(e)); b.disabled = false; b.textContent = 'Apri'; }
+}
+function snapshot() { // miniatura della vista attuale
+  const c = document.createElement('canvas'), s = gl.domElement, x = c.getContext('2d'), k = Math.min(s.width / 4, s.height / 3);
+  c.width = 240; c.height = 180; draw();
+  x.fillStyle = '#f3b8c6'; x.fillRect(0, 0, 240, 180);
+  x.drawImage(s, (s.width - k * 4) / 2, (s.height - k * 3) / 2, k * 4, k * 3, 0, 0, 240, 180);
+  return c.toDataURL('image/jpeg', .75);
+}
+function openSave() {
+  if (!cloud.user) { wantSave = true; $('d-mine').showModal(); say('Accedi per salvare questo stampo.'); return; }
+  if (!res || stale) return;
+  $('s-name').value = current ? current.name : isDemo ? 'Fiore di esempio' : name.replace(/\.[^.]+$/, '');
+  $('s-ok').textContent = current ? 'Aggiorna' : 'Salva'; $('s-new').hidden = !current;
+  $('s-msg').textContent = current && !unchanged() ? 'Hai cambiato le misure: se il primo stampo è già stampato, salva come nuovo per conservare le sue quantità.' : '';
+  $('d-save').showModal(); $('s-name').select();
+}
+let saving = false;
+$('f-save').onsubmit = async e => {
+  e.preventDefault(); const nm = $('s-name').value.trim(); if (!nm || saving) return;
+  const old = e.submitter?.value === 'new' ? null : current, same = old && old.posVer === posVer, ver = posVer, sg = sig(), msg = t => { $('s-msg').textContent = t; };
+  saving = true; $('s-ok').disabled = $('s-new').disabled = true; msg('Salvo…');
+  try {
+    const p = Object.fromEntries(FIELDS.map(i => [i, i === 'price' ? $(i).value : num(i)])); p.unit = $('unit').value; p.cast = +$('cast').value;
+    const result = Object.fromEntries(['silicone', 'modelVol', 'boxVol', 'size', 'dims', 'fill'].map(k => [k, res[k]]));
+    const now = Date.now(), thumb = snapshot(), castName = $('cast').selectedOptions[0].text;
+    let bytes, size = old?.bytes || 0;
+    if (!same) { bytes = await pack(pos); size = bytes.length; if (size > MAX_MODEL) { bytes = undefined; size = 0; } }
+    const id = await cloud.save(old?.id, { name: nm, created: old?.created || now, updated: now, thumb, model: size, json: JSON.stringify({ p, result, castName }) }, bytes, q => msg(`Carico il modello… ${Math.round(q * 100)}%`));
+    current = { id, name: nm, created: old?.created || now, bytes: size, result, posVer: ver, sig: sg }; showName();
+    $('d-save').close(); $('saved').textContent = size ? `«${nm}» salvato nei tuoi stampi.` : `Salvate solo le quantità di «${nm}»: il modello è troppo pesante. Conserva il file originale.`;
+  } catch (e) { msg('Non salvato: ' + why(e)); }
+  saving = false; $('s-ok').disabled = $('s-new').disabled = false;
+};
+$('save').onclick = openSave; $('s-no').onclick = () => $('d-save').close();
+$('mine').onclick = () => { $('d-mine').showModal(); cloud.start().catch(() => say('Servizio online non raggiungibile.')); };
+$('m-close').onclick = () => $('d-mine').close(); $('d-mine').addEventListener('close', () => { if (!cloud.user) wantSave = false; });
+$('login').onclick = () => { say(''); cloud.signIn().catch(e => say('Accesso non riuscito: ' + why(e))); };
+$('logout').onclick = () => cloud.signOut();
+cloud.start().catch(() => { /* si riprova aprendo «I miei stampi» */ });
 
 // ---------- avvio: ripristina impostazioni e, dopo un aggiornamento della pagina, il modello ----------
 try { const s = JSON.parse(localStorage.getItem('stampi') || '{}'); for (const k in s) if (FIELDS.includes(k) && $(k)) $(k).value = s[k]; } catch {}
