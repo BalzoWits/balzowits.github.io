@@ -12,7 +12,7 @@
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1b1420);--ink:light-dark(#2a1830,#f5eaf3);--soft:light-dark(#6d5a72,#bda9c0);--line:light-dark(#ddd0de,#443549);--stage:light-dark(#f3b8c6,#3c2036);--fig:light-dark(#4b1d52,#2d1233);--figink:#fff;--accent:light-dark(#c4214f,#ff7d9c);--onacc:light-dark(#fff,#2a0d18);--warn:light-dark(#fff0d6,#46340f)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
-[hidden]{display:none!important}
+[hidden]{display:none!important}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
 h1,h2,.num{font-family:"Familjen Grotesk",Figtree,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
 h1{font-size:clamp(26px,3vw,34px)}h2{font-size:21px;margin-bottom:12px}
@@ -75,8 +75,9 @@ input[type=text]{font:inherit;min-height:44px;width:100%;border-radius:8px;borde
   <div class="stage" id="stage">
     <div id="status" role="status">Preparo l'esempio…</div>
     <div class="views">
+      <label class="tick"><span class="sr">Vista</span><select id="view"><option value="mold">Per fare lo stampo</option><option value="cast">Durante le colate</option></select></label>
       <label class="r">Apri <input id="explode" type="range" min="0" max="1" step="0.01" value="0.55"></label>
-      <label class="tick"><input id="v-shell" type="checkbox" checked>Contenitore</label>
+      <label class="tick"><input id="v-shell" type="checkbox" checked><span id="l-shell">Contenitore</span></label>
       <label class="tick"><input id="v-sil" type="checkbox" checked>Silicone</label>
     </div>
   </div>
@@ -104,6 +105,13 @@ input[type=text]{font:inherit;min-height:44px;width:100%;border-radius:8px;borde
       <div class="row"><button id="dl-base" class="main" disabled>Base con modello</button><button id="dl-shell" class="main" disabled>Contenitore</button></div>
       <p style="margin-top:12px"><small id="print"></small></p>
       <p id="saved" role="status"></p>
+    </section>
+    <section>
+      <h2>Sostegno per le colate</h2>
+      <small id="sup-txt">Facoltativo, utile soprattutto con il cemento. Due metà abbracciano lo stampo finito e ne tengono dritti i lati; due fermagli a cuneo le chiudono, senza viti né colla.</small>
+      <div class="row" id="sup-dl"><button id="dl-h1" disabled>Metà 1</button><button id="dl-h2" disabled>Metà 2</button><button id="dl-clip" disabled>2 fermagli</button></div>
+      <p style="margin-top:12px"><small id="sup-dim"></small></p>
+      <p id="saved2" role="status"></p>
     </section>
   </div>
 </div>
@@ -153,7 +161,7 @@ input[type=text]{font:inherit;min-height:44px;width:100%;border-radius:8px;borde
     <li><b>Chiudi.</b> Appoggia le pareti sulla base: il cordolo le centra. Passa un filo continuo di colla a caldo all’esterno, sul gradino lungo tutto il giunto.</li>
     <li><b>Cola.</b> Versa a filo in un angolo, dal lato aperto, e fermati 5 mm sotto il bordo. Prima spennella un velo sul modello per evitare bolle.</li>
     <li><b>Sforma.</b> Stacca la colla (un po’ di alcol isopropilico aiuta), sfila il contenitore verso l’alto e stacca il silicone dalla base piegandolo.</li>
-    <li><b>Usa lo stampo.</b> Capovolgilo: la faccia che era in alto ora poggia sul piano e l’impronta è aperta verso di te. Cola in piano.</li>
+    <li><b>Usa lo stampo.</b> Capovolgilo: la faccia che era in alto ora poggia sul piano e l’impronta è aperta verso di te. Se usi il sostegno, chiudi le due metà attorno allo stampo e spingi giù i fermagli finché stringono, senza schiacciare il silicone. Poi cola in piano.</li>
     <li><b>Resina e cemento.</b> Il cemento è abrasivo e alcalino, la resina scalda: usa un distaccante adatto e aspettati che lo stampo si consumi.</li>
   </ol>
 </div></div>
@@ -164,8 +172,8 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { ThreeMFLoader } from 'three/addons/loaders/3MFLoader.js';
-import { Cloud, pack, MAX_MODEL } from './cloud.js?v=3';
-import { findFlat, layDown, bounds, stl } from './geom.js?v=3';
+import { Cloud, pack, MAX_MODEL } from './cloud.js?v=4';
+import { findFlat, layDown, bounds, stl } from './geom.js?v=4';
 
 const $ = id => document.getElementById(id);
 const nf = (v, d = 0) => v.toLocaleString('it-IT', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -176,7 +184,7 @@ let pos = null, name = '', isDemo = true, res = null, stale = true;
 // ---------- calcolo nel worker ----------
 let worker, seq = 0; const wait = new Map();
 const spawn = () => {
-  worker = new Worker('./worker.js?v=3', { type: 'module' });
+  worker = new Worker('./worker.js?v=4', { type: 'module' });
   worker.onmessage = ({ data }) => { const w = wait.get(data.id); wait.delete(data.id); if (w) data.error ? w[1](new Error(data.error)) : w[0](data.out); };
   worker.onerror = () => { for (const w of wait.values()) w[1](new Error('Il motore di calcolo non è partito.')); wait.clear(); };
 };
@@ -198,7 +206,10 @@ const M = {
   sil: new THREE.Mesh(new THREE.BufferGeometry(), mat(0xe0406c, { transparent: true, opacity: .42, depthWrite: false, roughness: .35 })),
   shell: new THREE.Mesh(new THREE.BufferGeometry(), mat(0x6a2b74, { side: THREE.DoubleSide, transparent: true, opacity: .9 })),
 };
-scene.add(M.base, M.sil, M.shell);
+for (const k of ['h1', 'h2']) M[k] = new THREE.Mesh(new THREE.BufferGeometry(), M.shell.material);
+for (const k of ['c1', 'c2']) M[k] = new THREE.Mesh(new THREE.BufferGeometry(), mat(0xfffaf2));
+M.mold = new THREE.Mesh(new THREE.BufferGeometry(), mat(0xe0406c, { roughness: .45 }));
+scene.add(...Object.values(M));
 const draw = () => gl.render(scene, cam);
 orbit.addEventListener('change', draw);
 const setGeo = (m, p) => { m.geometry.dispose(); m.geometry = new THREE.BufferGeometry(); m.geometry.setAttribute('position', new THREE.BufferAttribute(p, 3)); m.geometry.computeVertexNormals(); };
@@ -207,14 +218,18 @@ sizer.observe(gl.domElement);
 let framed = '';
 function layout() {
   if (!res) return;
-  const e = +$('explode').value;
+  const e = +$('explode').value, s = res.support, cast = s && $('view').value === 'cast', shell = $('v-shell').checked, sil = $('v-sil').checked;
   M.sil.position.z = e * res.total * .9;
   M.shell.position.z = e * res.total * 2.3;
-  M.shell.visible = $('v-shell').checked; M.sil.visible = $('v-sil').checked;
+  M.base.visible = !cast; M.shell.visible = !cast && shell; M.sil.visible = !cast && sil; M.mold.visible = cast && sil;
+  for (const k of ['h1', 'h2', 'c1', 'c2']) M[k].visible = cast && shell;
+  if (s) s.dir.forEach((d, i) => M['h' + (i + 1)].position.set(d[0] * e * 45, d[1] * e * 45, 0));
+  M.c1.position.z = M.c2.position.z = e * res.total * 1.6;
+  $('l-shell').textContent = cast ? 'Sostegno' : 'Contenitore';
   draw();
 }
 function frame() {
-  const top = res.total * (1 + 2.3 * +$('explode').value), r = Math.hypot(...res.dims[0].slice(0, 2), top) / 2;
+  const cast = $('view').value === 'cast' && res.support, x = Math.max(.55, +$('explode').value), top = res.total * (1 + (cast ? 1.6 : 2.3) * x), w = cast ? 40 + 60 * x : 0, r = Math.hypot(res.dims[0][0] + w, res.dims[0][1] + w, top) / 2;
   const d = r / Math.sin(cam.fov * Math.PI / 360) * Math.max(1, .9 / cam.aspect) * 1.02;
   orbit.target.set(0, 0, top * .42);
   cam.position.set(-d * .5, -d * .72, top * .42 + d * .42); cam.near = d / 50; cam.far = d * 10; cam.updateProjectionMatrix();
@@ -266,7 +281,7 @@ async function compute() {
     res = out; stale = false;
     // stampo salvato e non modificato: valgono le quantità di quando è stato salvato
     if (unchanged()) Object.assign(res, current.result);
-    setGeo(M.base, res.base); setGeo(M.sil, res.cavity); setGeo(M.shell, res.shell);
+    setGeo(M.base, res.base); setGeo(M.sil, res.cavity); setGeo(M.shell, res.shell); showSupport();
     layout(); const key = name + res.size.map(Math.round); if (framed !== key) { framed = key; frame(); }
     show(); status('');
   } catch (e) { if (id === run_id) { res = null; clearFig(); status('Calcolo non riuscito. ' + e.message); } }
@@ -304,31 +319,42 @@ function figures() {
   $('bars').innerHTML = rows.map(([n, v], i) => `<div class="bar${i === rows.length - 1 ? ' on' : ''}"><span>${n}</span><i style="width:${v / max * 100}%"></i><b>${nf(v / 1000)} ml</b></div>`).join('');
 }
 
+function showSupport() {
+  const s = res.support, none = new Float32Array(0);
+  ['h1', 'h2'].forEach((k, i) => setGeo(M[k], s ? s.halves[i] : none)); ['c1', 'c2'].forEach((k, i) => setGeo(M[k], s ? s.clips[i] : none)); setGeo(M.mold, s ? s.mold : none);
+  $('view').options[1].disabled = !s; if (!s) $('view').value = 'mold';
+  const big = s && s.dims.some(d => d.some(v => v > 250));
+  $('sup-dim').textContent = !s ? 'Per questa forma non trovo due punti adatti ai fermagli: prova ad aumentare il silicone ai lati.'
+    : s.dims.map((d, i) => `Metà ${i + 1} ${d.map(v => nf(v)).join(' × ')} mm`).join('. ') + '. Senza supporti.' + (big ? ' Una metà supera i 25 cm: ruotala in diagonale nello slicer o riduci la scala.' : '');
+}
+
 // ---------- download ----------
 let saver; const local = !window.claude?.use;
 if (!local) window.claude.use('downloads').then(d => { saver = d; buttons(); }, () => { saver = null; buttons(); });
-function buttons() { const off = !res || stale || (!local && !saver); $('dl-base').disabled = $('dl-shell').disabled = off; $('save').disabled = !res || stale; if (saver === null) $('saved').textContent = 'Il download non è disponibile in questa vista.'; }
-async function save(kind) {
+function buttons() { const off = !res || stale || (!local && !saver); $('dl-base').disabled = $('dl-shell').disabled = off; $('save').disabled = !res || stale; for (const i of ['dl-h1', 'dl-h2', 'dl-clip']) $(i).disabled = off || !res.support; if (saver === null) $('saved').textContent = 'Il download non è disponibile in questa vista.'; }
+async function save(kind, data, out = 'saved') {
   const stem = (isDemo ? 'fiore' : name.replace(/\.[^.]+$/, '')).replace(/[^\w-]+/g, '_') || 'modello', fn = `${stem}_${kind}.stl`;
-  const blob = new Blob([stl(kind === 'base' ? res.base : res.shell)], { type: 'model/stl' });
-  $('saved').textContent = '';
+  const blob = new Blob([stl(data)], { type: 'model/stl' });
+  $(out).textContent = '';
   if (local) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); return; }
-  try { await saver.save({ filename: fn, data: blob }); $('saved').textContent = 'Salvato: ' + fn; }
-  catch (e) { $('saved').textContent = e.code === 'declined' ? 'Download annullato.' : 'Download non riuscito (' + (e.code || e.message) + '). Riprova.'; }
+  try { await saver.save({ filename: fn, data: blob }); $(out).textContent = 'Salvato: ' + fn; }
+  catch (e) { $(out).textContent = e.code === 'declined' ? 'Download annullato.' : 'Download non riuscito (' + (e.code || e.message) + '). Riprova.'; }
 }
-$('dl-base').onclick = () => save('base'); $('dl-shell').onclick = () => save('contenitore');
+$('dl-base').onclick = () => save('base', res.base); $('dl-shell').onclick = () => save('contenitore', res.shell);
+$('dl-h1').onclick = () => save('sostegno_1', res.support.halves[0], 'saved2'); $('dl-h2').onclick = () => save('sostegno_2', res.support.halves[1], 'saved2');
+$('dl-clip').onclick = () => save('fermagli', res.support.clipPrint, 'saved2');
 
 // ---------- comandi ----------
 $('file').onchange = e => { if (e.target.files[0]) load(e.target.files[0]); e.target.value = ''; };
 addEventListener('dragover', e => { e.preventDefault(); stage.classList.add('drop'); });
 addEventListener('dragleave', e => { if (!e.relatedTarget) stage.classList.remove('drop'); });
 addEventListener('drop', e => { e.preventDefault(); stage.classList.remove('drop'); if (e.dataTransfer.files[0]) load(e.dataTransfer.files[0]); });
-$('explode').oninput = layout; $('v-shell').onchange = $('v-sil').onchange = layout;
+$('explode').oninput = layout; $('view').onchange = () => { if (picking) $('pick').click(); layout(); if (res) frame(); }; $('v-shell').onchange = $('v-sil').onchange = layout;
 $('auto').onclick = () => pos && use(pos, true);
 $('flip').onclick = () => pos && use(layDown(pos, [0, 0, 1]), false);
 let picking = false;
 const pick = on => { picking = on; $('pick').setAttribute('aria-pressed', on); $('pick').textContent = on ? 'Annulla scelta' : 'Scegli il lato piatto'; if (on) { M.shell.visible = M.sil.visible = false; draw(); status('Ruota la vista e tocca la faccia da appoggiare.'); } else { layout(); status(''); } };
-$('pick').onclick = () => { if (res) { if (!picking) setGeo(M.base, res.model); else setGeo(M.base, res.base); pick(!picking); } };
+$('pick').onclick = () => { if (res) { $('view').value = 'mold'; layout(); if (!picking) setGeo(M.base, res.model); else setGeo(M.base, res.base); pick(!picking); } };
 let down; const ray = new THREE.Raycaster();
 gl.domElement.addEventListener('pointerdown', e => down = [e.clientX, e.clientY]);
 gl.domElement.addEventListener('pointerup', e => {

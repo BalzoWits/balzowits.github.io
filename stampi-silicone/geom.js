@@ -273,7 +273,7 @@ export function buildMold(W, pos, p) {
   const plate = Manifold.extrude(plate2, PLATE).translate([0, 0, -PLATE]).add(lip);
 
 
-  let base, silicone, modelVol, tunnels = 0;
+  let base, silicone, modelVol, tunnels = 0, cast = cavity;
   if (model) {
     const joined = plate.add(model);
     const parts = joined.decompose().sort((a, b) => b.volume() - a.volume());
@@ -282,7 +282,7 @@ export function buildMold(W, pos, p) {
     base = joined;
     // il pezzo più grande: gli eventuali vuoti interni al modello non ricevono silicone
     const s = cavity.subtract(joined).decompose().sort((a, b) => b.volume() - a.volume())[0];
-    silicone = s.volume(); modelVol = model.volume();
+    silicone = s.volume(); cast = s; modelVol = model.volume();
   } else {
     base = plate;
     modelVol = g.solid;
@@ -302,10 +302,80 @@ export function buildMold(W, pos, p) {
   if (dims.some(d => d[2] > 250 || Math.max(d[0], d[1]) > 250)) warn.push({ k: 'grande', bad: true });
 
   const boxVol = (size[0] + 2 * t) * (size[1] + 2 * t) * fill - modelVol;
+  const sup = buildSupport(W, cav2, fill);
+  const support = sup && {
+    halves: sup.halves.map(soup), clips: sup.clips.map(soup), clipPrint: soup(sup.clipPrint), dir: sup.dir,
+    mold: soup(cast.rotate([180, 0, 0]).translate([0, 0, fill])), dims: sup.halves.map(q => { const b = q.boundingBox(); return [0, 1, 2].map(i => b.max[i] - b.min[i]); }),
+  };
   return {
-    shell: A, base: B, cavity: soup(cavity), model: pos, dims, warn, total, fill,
+    support, shell: A, base: B, cavity: soup(cavity), model: pos, dims, warn, total, fill,
     size, modelVol, silicone, boxVol, watertight: !!model, tunnels,
   };
+}
+
+// ---------- sostegno per le colate ----------
+/* Anello in due metà attorno allo stampo capovolto, chiuso da due fermagli a cuneo.
+   Sistema di riferimento d'uso: piano di lavoro a z = 0, impronta verso l'alto (quindi sagoma specchiata).
+   Ogni giunto ha una coda di rondine verticale, metà per parte, più stretta in alto: il fermaglio scende e stringe. */
+export const S_WALL = 4, S_GAP = 0.25;         // parete e gioco attorno al silicone
+const SLIT = 0.6, TAIL_A = 4.5, TAIL_B = 7.5, TAIL_D = 6, CLIP_W = 3.6, CLIP_GAP = 0.2;
+
+export function buildSupport(W, cav2, fill) {
+  const { Manifold, CrossSection } = W, H = fill - 0.5;   // appena sotto il bordo: il cemento si liscia a filo
+  const inner = cav2.mirror([0, 1]).offset(S_GAP, 'Round', 2, 64), outer = inner.offset(S_WALL, 'Round', 2, 64).simplify(0.02);
+  const k = Math.min(0.06, 3 / H), z0 = Math.min(H * 0.45, CLIP_GAP / k + 2), Lc = Math.min(50, H - z0);
+  const wide = z => k * (H - z), clipHalf = TAIL_B + wide(z0) + CLIP_GAP + CLIP_W;
+
+  // punti lungo il bordo: c = punto, u = tangente, n = normale verso l'esterno
+  const l = outer.toPolygons().sort((a, b) => Math.abs(area2(b)) - Math.abs(area2(a)))[0], seg = l.map((a, i) => { const b = l[(i + 1) % l.length]; return Math.hypot(b[0] - a[0], b[1] - a[1]); });
+  const len = seg.reduce((a, b) => a + b, 0), N = 96;
+  const point = s => { s = ((s % len) + len) % len; let i = 0; while (i < seg.length - 1 && s > seg[i]) s -= seg[i++]; const a = l[i], b = l[(i + 1) % l.length], q = seg[i] ? s / seg[i] : 0; return [a[0] + q * (b[0] - a[0]), a[1] + q * (b[1] - a[1])]; };
+  const at = s => { const a = point(s - 4), b = point(s + 4), d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, u = [(b[0] - a[0]) / d, (b[1] - a[1]) / d]; return { c: point(s), u, n: [u[1], -u[0]] }; };
+  const to = (f, x, y) => [f.c[0] + f.u[0] * x + f.n[0] * y, f.c[1] + f.u[1] * x + f.n[1] * y];
+  const poly = (f, pts) => new CrossSection([pts.map(q => to(f, ...q)).reverse()], 'NonZero');
+
+  // distanziale minimo che lascia al fermaglio lo spazio per scorrere
+  const cand = [];
+  for (let i = 0; i < N; i++) {
+    const s = len * i / N, f = at(s), p = at(s - 9).u, q = at(s + 9).u, bend = 1 - p[0] * q[0] - p[1] * q[1];
+    for (const off of [0, 2, 4, 7, 11]) {
+      const foot = poly(f, [[-clipHalf - 0.4, off + 0.4], [clipHalf + 0.4, off + 0.4], [clipHalf + 0.4, off + TAIL_D + 6], [-clipHalf - 0.4, off + TAIL_D + 6]]);
+      if (foot.intersect(outer).area() < 0.01) { cand.push({ i, f, off, foot, bend }); break; }
+    }
+  }
+  let best = null;
+  for (const a of cand) for (const b of cand) {
+    if (b.i <= a.i) continue;
+    const half = Math.abs((b.i - a.i) / N - 0.5); // metà di lunghezza simile e giunti uno di fronte all'altro
+    if (half > 0.14) continue;
+    const cost = a.off + b.off + (a.bend + b.bend) * 12 + half * 60 + (1 + a.f.n[0] * b.f.n[0] + a.f.n[1] * b.f.n[1]) * 6;
+    if ((!best || cost < best.cost) && a.foot.intersect(b.foot).area() < 0.01) best = { cost, j: [a, b] };
+  }
+  if (!best) return null;
+
+  const at3 = (f, x, y, z) => [...to(f, x, y), z];
+  const tail = (f, off, za, zb, c) => { // coda di rondine tra le quote za e zb, allargata di c
+    const pts = [], neck = [];
+    for (const z of [za, zb]) { const e = wide(z) + c; for (const s of [-1, 1]) { pts.push(at3(f, s * (TAIL_A + e), off - (c ? c : 0), z), at3(f, s * (TAIL_B + e), off + TAIL_D + c, z)); neck.push(at3(f, s * (TAIL_A + e), -S_WALL * 0.7, z), at3(f, s * (TAIL_A + e), off + 0.01, z)); } }
+    return Manifold.hull(pts).add(Manifold.hull(neck));
+  };
+  const bar = (f, x, ya, yb, za, zb) => Manifold.extrude(poly(f, [[-x, ya], [x, ya], [x, yb], [-x, yb]]), zb - za).translate([0, 0, za]);
+  let ring = Manifold.extrude(outer, H);
+  for (const { f, off } of best.j) ring = ring.add(tail(f, off, 0, H, 0));
+  ring = ring.subtract(Manifold.extrude(inner, H + 2).translate([0, 0, -1]));
+  for (const { f, off } of best.j) ring = ring.subtract(bar(f, SLIT / 2, -S_WALL - 2, off + TAIL_D + 2, -1, H + 1));
+  const halves = ring.decompose().filter(q => q.volume() > 1);
+  if (halves.length !== 2) return null;
+
+  // il canale passa da parte a parte e segue la conicità della coda
+  const clip = ({ f, off }) => bar(f, clipHalf, off + 0.5, off + TAIL_D + CLIP_GAP + CLIP_W, z0, z0 + Lc)
+    .subtract(tail(f, off, z0 - 1, z0 + Lc + 1, CLIP_GAP));
+  const clips = best.j.map(clip);
+  // per la stampa: i due fermagli affiancati
+  const flat = { c: [0, 0], u: [1, 0], n: [0, -1] }, one = clip({ f: flat, off: 0 }).translate([0, 0, -z0]);
+  const c0 = inner.bounds(), mid = [(c0.min[0] + c0.max[0]) / 2, (c0.min[1] + c0.max[1]) / 2];
+  const dir = halves.map(h => { const b = h.boundingBox(), x = (b.min[0] + b.max[0]) / 2 - mid[0], y = (b.min[1] + b.max[1]) / 2 - mid[1], d = Math.hypot(x, y) || 1; return [x / d, y / d]; });
+  return { halves, clips, clipPrint: one.add(one.translate([0, -(TAIL_D + CLIP_W + 8), 0])), dir, H };
 }
 
 // ---------- modello di esempio: un fiore con il retro piatto ----------

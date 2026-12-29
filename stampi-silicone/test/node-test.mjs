@@ -22,6 +22,20 @@ function check(name, pos, p, extra) {
     // il contenitore si sfila verso l'alto
     for (const dz of [1, 5, 20, 60]) { const v = sh.translate([0, 0, dz]).intersect(ba).volume(); assert(v < 1, 'non si sfila ' + dz + ' ' + v); }
   }
+  // sostegno: due metà chiuse che abbracciano lo stampo, fermagli che si infilano dall'alto e trattengono
+  assert(r.support, 'sostegno');
+  const [h1, h2] = r.support.halves.map(q => G.toSolid(W, q)), cl = r.support.clips.map(q => G.toSolid(W, q)), mo = G.toSolid(W, r.support.mold);
+  assert(h1 && h2 && cl.every(Boolean) && mo, 'sostegno chiuso'); assert(cl.every(c => c.decompose().length === 1), 'fermaglio in un pezzo');
+  const hs = h1.add(h2), hit = (a, b) => a.intersect(b).volume();
+  assert(hit(h1, h2) < .01 && hit(hs, mo) < 1, 'sostegno contro stampo ' + hit(hs, mo));
+  for (const c of cl) {
+    for (const dz of [0, 3, 15, 60]) assert(hit(c.translate([0, 0, dz]), hs) < .05, 'il fermaglio non si sfila ' + dz + ' ' + hit(c.translate([0, 0, dz]), hs));
+    const b = c.boundingBox(); assert(b.min[2] > 0 && hit(c.translate([0, 0, -b.min[2]]), hs) > .05, 'il fermaglio non stringe');
+  }
+  const [d1, d2] = r.support.dir; assert(d1[0] * d2[0] + d1[1] * d2[1] < 0, 'metà opposte');
+  for (const [h, d] of [[h1, d1], [h2, d2]]) assert(hit(h.translate([d[0] * 1.5, d[1] * 1.5, 0]), cl[0].add(cl[1])) > .5, 'le metà si aprono');
+  const pr = G.toSolid(W, r.support.clipPrint); assert.equal(pr.decompose().length, 2); assert(Math.abs(pr.boundingBox().min[2]) < 1e-3);
+  console.log('   sostegno', r.support.dims.map(d => d.map(Math.round).join('x')).join(' '));
   assert(Math.abs(G.bounds(r.shell).lo[2]) < 1e-3);
   extra?.(r); return r;
 }
