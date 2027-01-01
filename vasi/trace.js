@@ -16,12 +16,52 @@ function boxMean(g, w, h, r) {
   return out;
 }
 
-// tratto scuro rispetto alla carta attorno: regge ombre e luce non uniforme
-function inkMask(img, sens) {
-  const { width: w, height: h } = img, g = boxMean(grayOf(img), w, h, 1), m = boxMean(g, w, h, Math.round(Math.max(w, h) / 24));
-  const k = 34 - sens * .28, out = new Uint8Array(w * h);
-  for (let i = 0; i < out.length; i++) out[i] = m[i] - g[i] > k ? 1 : 0;
+// Il foglio, quando attorno si vede il tavolo scuro: 1 dentro il foglio. null se la foto è tutta carta.
+function paperMask(g, w, h) {
+  const b = boxMean(g, w, h, 4), t = otsu(b), m = new Uint8Array(w * h);
+  for (let i = 0; i < m.length; i++) m[i] = b[i] > t ? 1 : 0;
+  const { lab, list } = components(m, w, h);
+  if (!list.length) return null;
+  const c = list.reduce((a, q) => q.n > a.n ? q : a);
+  if (c.n < w * h * .2) return null;
+  // riempie i buchi lasciati dal disegno: dentro se sta fra i bordi sia in orizzontale sia in verticale
+  const x0 = new Int32Array(h).fill(w), x1 = new Int32Array(h).fill(-1), y0 = new Int32Array(w).fill(h), y1 = new Int32Array(w).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (lab[y * w + x] === c.id) { if (x < x0[y]) x0[y] = x; x1[y] = x; if (y < y0[x]) y0[x] = y; y1[x] = y; }
+  const out = new Uint8Array(w * h);
+  let n = 0, si = 0, so = 0, outside = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (x >= x0[y] && x <= x1[y] && y >= y0[x] && y <= y1[x]) { out[i] = 1; n++; si += b[i]; } else { outside++; so += b[i]; }
+  }
+  // un'ombra sul foglio non è il tavolo: fuori deve essere molto più scuro
+  if (outside < w * h * .04 || so / outside > si / n * .62 || n < (c.x1 - c.x0) * (c.y1 - c.y0) * .75) return null;
+  const e = boxMean(out, w, h, Math.max(4, Math.round(Math.max(w, h) * .012)));
+  for (let i = 0; i < out.length; i++) out[i] = e[i] > .999 ? 1 : 0;
   return out;
+}
+
+// tratto scuro rispetto alla carta attorno: regge ombre, luce non uniforme e quadretti
+function inkMask(img, sens, paper) {
+  const { width: w, height: h } = img, n = w * h, g0 = grayOf(img), g = boxMean(g0, w, h, 1), r = Math.round(Math.max(w, h) / 24);
+  let m;
+  if (paper) {
+    const a = boxMean(g.map((v, i) => paper[i] ? v : 0), w, h, r), k = boxMean(paper, w, h, r);
+    m = a.map((v, i) => k[i] > 1e-6 ? v / k[i] : 0);
+  } else m = boxMean(g, w, h, r);
+  const c = new Float32Array(n), hist = new Float64Array(256);
+  let tot = 0;
+  for (let i = 0; i < n; i++) if (!paper || paper[i]) { c[i] = Math.max(0, m[i] - g[i]); hist[Math.min(255, c[i] | 0)]++; tot++; }
+  let peak = 255, acc = 0; while (peak > 0 && (acc += hist[peak]) < tot * .004) peak--;
+  // soglia legata al tratto più scuro: i quadretti stampati restano sotto
+  const k = Math.max(34 - sens * .28, peak * (.58 - sens * .005)), out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) out[i] = c[i] > k ? 1 : 0;
+  // toglie le righe sottili (quadretti), ma solo se il disegno è fatto con un tratto più spesso
+  const er = boxMean(out, w, h, 1), core = new Uint8Array(n);
+  let a0 = 0, a1 = 0;
+  for (let i = 0; i < n; i++) core[i] = er[i] > .999 ? 1 : 0;
+  const open = dilate(core, w, h, 1);
+  for (let i = 0; i < n; i++) { a0 += out[i]; open[i] &= out[i]; a1 += open[i]; }
+  return a1 > a0 * .55 ? open : out;
 }
 
 // pixel diversi dallo sfondo, stimato dal bordo della foto con una sfumatura lineare
@@ -115,36 +155,76 @@ function extents(mask, w, h, ink) {
   return { left, right, y0, y1, fill: n / area, area };
 }
 
+// retta x = a + b·y che segue un lato, senza farsi portare via dagli estremi; err = scarto tipico
+function fitSide(v, y0, y1) {
+  const H = y1 - y0, pts = [];
+  for (let y = Math.round(y0 + H * .08); y <= y1 - H * .08; y++) pts.push([y, v[y]]);
+  let keep = pts, a = 0, b = 0;
+  for (let pass = 0; pass < 4; pass++) {
+    const n = keep.length, my = keep.reduce((s, p) => s + p[0], 0) / n, mx = keep.reduce((s, p) => s + p[1], 0) / n;
+    b = keep.reduce((s, p) => s + (p[0] - my) * (p[1] - mx), 0) / (keep.reduce((s, p) => s + (p[0] - my) ** 2, 0) || 1); a = mx - b * my;
+    const e = pts.map(p => Math.abs(p[1] - a - b * p[0])), lim = Math.max(2, median(e) * 3);
+    keep = pts.filter((_, i) => e[i] <= lim);
+  }
+  return { a, b, err: Math.sqrt(pts.reduce((s, p) => s + (p[1] - a - b * p[0]) ** 2, 0) / pts.length) };
+}
+
 // kind: 'auto' | 'carta' | 'oggetto'; sens 0-100
 export function detect(img, { kind = 'auto', sens = 50 } = {}) {
   const { width: w, height: h } = img;
-  let e = null, k = kind;
-  if (kind !== 'carta') {
+  let e = null, k = kind, mask = null;
+  const paper = kind === 'oggetto' ? null : paperMask(grayOf(img), w, h);
+  const ink = () => extents(mask = inkMask(img, sens, paper), w, h, true);
+  if (paper) { // foglio sul tavolo: se sopra c'è un disegno, è quello
+    const s = ink();
+    if (s && s.y1 - s.y0 > h * .12 && s.fill < .5) { e = s; k = 'carta'; }
+  }
+  if (!e && kind !== 'carta') {
     e = extents(objectMask(img, sens), w, h, false);
     if (kind === 'auto') k = e && e.fill > .5 && e.area > w * h * .02 ? 'oggetto' : 'carta';
   }
-  if (k === 'carta') { const s = extents(inkMask(img, sens), w, h, true); if (s || kind === 'carta') e = s; else if (e) k = 'oggetto'; }
+  if (k === 'carta' && !mask) { const s = ink(); if (s || kind === 'carta') e = s; else if (e) k = 'oggetto'; }
+  else if (k === 'carta' && !e) e = ink();
   if (!e) return null;
   const H = e.y1 - e.y0, width = y => e.right[y] - e.left[y], ws = [];
   for (let y = e.y0; y <= e.y1; y++) ws.push(width(y));
   // disegnata solo metà: il contorno è una linea sola
   const half = k === 'carta' && median(ws) < H * .05;
-  let axis;
+  let axis, only = null, tilt = 0;
+  // mezzo profilo chiuso da una riga dritta: quella riga è l'asse
+  if (k === 'carta' && !half) {
+    const L = fitSide(e.left, e.y0, e.y1), R = fitSide(e.right, e.y0, e.y1);
+    const s = R.err < H * .014 && L.err > Math.max(H * .02, R.err * 3) ? 1 : L.err < H * .014 && R.err > Math.max(H * .02, L.err * 3) ? -1 : 0;
+    const f = s > 0 ? R : L;
+    if (s && Math.abs(f.b) < .3) {
+      const pen = []; // spessore del tratto: l'asse passa in mezzo
+      for (let y = Math.round(e.y0 + H * .2); y < e.y1 - H * .2; y++) {
+        let x = s > 0 ? e.right[y] - 1 : e.left[y], n = 0;
+        while (n < 40 && mask[y * w + x]) { n++; x -= s; }
+        pen.push(n);
+      }
+      only = s > 0 ? 'sinistra' : 'destra'; tilt = Math.atan(f.b) * 180 / Math.PI;
+      axis = f.a + f.b * (e.y0 + e.y1) / 2 - s * median(pen) / 2;
+    }
+  }
   if (half) {
     let m = Infinity; for (let y = e.y0; y <= e.y1; y++) m = Math.min(m, e.left[y]);
     axis = Math.max(2, m - (ws[ws.length - 1] > H * .08 ? 0 : H * .12));
-  } else {
+  } else if (!only) {
     const mid = []; for (let y = e.y0; y <= e.y1; y++) mid.push((e.left[y] + e.right[y]) / 2);
     axis = median(mid);
   }
-  // Visti in foto, bocca e base sono ellissi: si parte da dove il fianco comincia davvero
   let top = e.y0, bottom = e.y1;
-  if (!half) {
+  if (only) { // bocca e base tirate a mano un po' storte: si parte da dove la riga è completa
+    const d = Math.max(4, Math.round(H * .03)), r = y => only === 'sinistra' ? axis - e.left[y] : e.right[y] - axis;
+    while (top - e.y0 < d && r(top) < r(e.y0 + d) * .9) top++;
+    while (e.y1 - bottom < d && r(bottom) < r(e.y1 - d) * .9) bottom--;
+  } else if (!half) { // visti in foto, bocca e base sono ellissi: si parte da dove il fianco comincia davvero
     const d = Math.max(2, Math.round(H * .012)), lim = H * .12;
     while (bottom - e.y0 > d && e.y1 - bottom < lim && width(bottom - d) - width(bottom) > d * 2.4) bottom--;
     while (e.y1 - top > d && top - e.y0 < lim && width(top + d) - width(top) > d * 2.4) top++;
   }
-  return { ...e, kind: k, half, axis, top, bottom };
+  return { ...e, kind: k, half, only, tilt, axis, top, bottom };
 }
 
 // profilo [r, z] in pixel, dalla base alla bocca. side: 'media' | 'sinistra' | 'destra'

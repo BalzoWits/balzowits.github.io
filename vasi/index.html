@@ -6,7 +6,7 @@
 <meta name="description" content="Disegna il profilo di un vaso o fotografalo: la linea gira di 360° e diventa un modello da stampare in 3D, con lo spessore che vuoi">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23243f9e'/%3E%3Cpath d='M12 5h8c0 4-1 5 1 8 5 6 2 11-1 14h-8c-3-3-6-8-1-14 2-3 1-4 1-8z' fill='%23f7f8f6'/%3E%3Cpath d='M9 17c4 3 10 3 14 0' fill='none' stroke='%23243f9e' stroke-width='2'/%3E%3C/svg%3E">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js" } }</script>
@@ -60,16 +60,27 @@
   <aside>
     <div id="photo-panel">
       <section>
-        <h2>Contorno trovato</h2>
-        <p class="note">Trascina sulla foto l’asse centrale e le due righe di bocca e base, se non sono al posto giusto.</p>
+        <h2>Contorno</h2>
+        <p class="note">Se non sono al posto giusto, trascina sulla foto l’asse centrale e le righe di bocca e base.</p>
+        <button id="use" class="main">Usa questa linea</button>
+        <button id="trace" class="full">Ricalca a mano sulla foto</button>
+      </section>
+      <section>
+        <h2>Foto</h2>
+        <div class="pair"><button id="rot-l">↺ Gira a sinistra</button><button id="rot-r">↻ Gira a destra</button></div>
+        <label class="range">Raddrizza <output id="rot-o"></output><input id="rot" type="range" min="-15" max="15" step="0.5"></label>
+        <label class="range">Luminosità <output id="light-o"></output><input id="light" type="range" min="-100" max="100" step="5"></label>
+        <label class="range">Contrasto <output id="contrast-o"></output><input id="contrast" type="range" min="-100" max="100" step="5"></label>
+        <label class="range">Schiarisci le ombre <output id="shadow-o"></output><input id="shadow" type="range" min="0" max="100" step="5"></label>
+        <button id="reset" class="full">Ripristina la foto</button>
+      </section>
+      <section>
+        <h2>Riconoscimento</h2>
         <h3>Cosa c’è nella foto</h3>
         <div class="seg wide" id="kind" role="group" aria-label="Cosa c’è nella foto"><button data-v="carta">Schizzo su carta</button><button data-v="oggetto">Vaso vero</button></div>
         <h3>Lato da usare</h3>
         <div class="seg wide" id="side" role="group" aria-label="Lato da usare"><button data-v="sinistra">Sinistro</button><button data-v="media">Media</button><button data-v="destra">Destro</button></div>
         <label class="range">Sensibilità <output id="sens-o"></output><input id="sens" type="range" min="0" max="100" step="5"></label>
-        <label class="range">Raddrizza <output id="rot-o"></output><input id="rot" type="range" min="-15" max="15" step="0.5"></label>
-        <button id="use" class="main">Usa questa linea</button>
-        <button id="trace" class="full">Ricalca a mano sulla foto</button>
       </section>
     </div>
     <div id="edit-panel">
@@ -105,6 +116,6 @@
     </div>
   </aside>
 </main>
-<script type="module" src="app.js?v=1"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

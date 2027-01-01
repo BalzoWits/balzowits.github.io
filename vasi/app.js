@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as C from './core.js?v=1';
-import { detect, profile } from './trace.js?v=1';
+import * as C from './core.js?v=2';
+import { detect, profile } from './trace.js?v=2';
 
 const $ = id => document.getElementById(id), body = document.body;
 const KEY = 'vasi-v1', BED = 250; // lato del piatto di stampa, mm
@@ -263,13 +263,27 @@ function release(e) {
 ed.addEventListener('pointerup', release); ed.addEventListener('pointercancel', release);
 
 // ---------- foto
+const PHOTO = { rot: 0, light: 0, contrast: 0, shadow: 0 };
+// luminosità, contrasto e ombre: cambiano la foto che si vede e anche quella letta dal riconoscimento
+function adjust(im) {
+  const { light, contrast, shadow } = ph;
+  if (!light && !contrast && !shadow) return;
+  const f = contrast < 0 ? 1 + contrast / 125 : 1 + contrast / 40, lut = new Uint8ClampedArray(256), d = im.data;
+  for (let i = 0; i < 256; i++) lut[i] = (255 * (i / 255) ** (1 - shadow * .006) - 128) * f + 128 + light * 1.1;
+  for (let i = 0; i < d.length; i += 4) { d[i] = lut[d[i]]; d[i + 1] = lut[d[i + 1]]; d[i + 2] = lut[d[i + 2]]; }
+}
+function quarter(s) {
+  const o = ph.src, c = document.createElement('canvas'); c.width = o.height; c.height = o.width;
+  const x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(s * Math.PI / 2); x.drawImage(o, -o.width / 2, -o.height / 2);
+  Object.assign(ph, { src: c, rot: 0, auto: true, user: {} }); look(); paint();
+}
 async function openPhoto(file) {
   const url = URL.createObjectURL(file), img = new Image();
   try { img.src = url; await img.decode(); } catch { $('starterr').textContent = 'Non riesco ad aprire questa immagine: prova con un JPG o un PNG.'; return; } finally { setTimeout(() => URL.revokeObjectURL(url), 1e4); }
   const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-  ph = { src: c, rot: 0, sens: 50, kind: 'auto', side: 'media' };
+  ph = { src: c, ...PHOTO, sens: 50, kind: 'auto', side: 'media', auto: true, user: {} };
   $('starterr').textContent = ''; bg = null;
   look(); step('photo');
 }
@@ -279,18 +293,27 @@ function look() { // raddrizza e cerca il contorno
   // ingrandisce quanto basta perché ruotando non restino angoli vuoti
   const z = Math.cos(a) + Math.abs(Math.sin(a)) * Math.max(c.width / c.height, c.height / c.width);
   x.translate(c.width / 2, c.height / 2); x.rotate(a); x.scale(z, z); x.drawImage(src, -c.width / 2, -c.height / 2);
-  ph.img = c; ph.d = detect(x.getImageData(0, 0, c.width, c.height), ph);
+  const im = x.getImageData(0, 0, c.width, c.height); adjust(im); x.putImageData(im, 0, 0);
+  ph.img = c; ph.d = detect(im, ph);
   const d = ph.d;
+  // l'asse disegnato dice anche di quanto è storta la foto
+  if (d?.only && ph.auto) { ph.auto = false; const t = Math.round(d.tilt * 2) / 2; if (t && Math.abs(t) <= 15) { ph.rot = t; return look(); } }
+  if (d?.only) ph.side = d.only; else if (ph.only) ph.side = 'media';
+  ph.only = d?.only;
   ph.axis = d ? d.axis : c.width / 2; ph.top = d ? d.top : c.height * .1; ph.bottom = d ? d.bottom : c.height * .9;
+  Object.assign(ph, ph.user); // quello che l'utente ha spostato a mano resta dov'è
+  if (d) { ph.top = Math.max(d.y0, Math.min(d.y1 - 25, ph.top)); ph.bottom = Math.min(d.y1, Math.max(ph.top + 25, ph.bottom)); }
   photoPanel();
 }
 function photoPanel() {
   const d = ph.d, kind = ph.kind === 'auto' ? d?.kind : ph.kind;
   for (const b of $('kind').children) b.setAttribute('aria-pressed', b.dataset.v === kind);
-  for (const b of $('side').children) { b.setAttribute('aria-pressed', !d?.half && b.dataset.v === ph.side); b.disabled = !d || d.half; }
+  for (const b of $('side').children) { b.setAttribute('aria-pressed', !d?.half && b.dataset.v === ph.side); b.disabled = !d || d.half || (!!d.only && b.dataset.v !== d.only); }
   $('sens').value = ph.sens; $('sens-o').textContent = ph.sens + '%'; $('rot').value = ph.rot; $('rot-o').textContent = num(ph.rot) + '°';
+  for (const k of ['light', 'contrast', 'shadow']) { $(k).value = ph[k]; $(k + '-o').textContent = (ph[k] > 0 ? '+' : '') + ph[k]; }
+  $('reset').disabled = Object.keys(PHOTO).every(k => !ph[k]);
   $('use').disabled = !d;
-  hint(d ? (d.half ? 'Ho trovato una sola linea: porta l’asse tratteggiato al centro del vaso.' : '') : 'Non trovo il contorno: cambia la sensibilità o ricalcalo a mano.');
+  hint(d ? (d.half ? 'Ho trovato una sola linea: porta l’asse tratteggiato al centro del vaso.' : '') : 'Non trovo il contorno: regola luminosità e contrasto, o ricalcalo a mano.');
 }
 function photoView() {
   const m = 14, t = 50, s = Math.min((W - m * 2) / ph.img.width, (H - t - m) / ph.img.height);
@@ -326,12 +349,16 @@ function movePhoto(p) {
   if (ph.grab === 'axis') ph.axis = Math.min(ph.img.width, Math.max(0, (p[0] - v.x) / v.s));
   if (ph.grab === 'top') ph.top = Math.max(lo, Math.min(ph.bottom - gap, y));
   if (ph.grab === 'bottom') ph.bottom = Math.min(hi, Math.max(ph.top + gap, y));
+  ph.user[ph.grab] = ph[ph.grab];
   paint();
 }
 let lookT; const relook = () => { clearTimeout(lookT); photoPanel(); lookT = setTimeout(() => { if (body.dataset.step === 'photo') { look(); paint(); } }, 90); };
 $('sens').oninput = () => { ph.sens = +$('sens').value; relook(); };
-$('rot').oninput = () => { ph.rot = +$('rot').value; relook(); };
-$('kind').onclick = e => { const b = e.target.closest('button'); if (b) { ph.kind = b.dataset.v; look(); paint(); } };
+$('rot').oninput = () => { ph.rot = +$('rot').value; ph.auto = false; ph.user = {}; relook(); };
+for (const k of ['light', 'contrast', 'shadow']) $(k).oninput = () => { ph[k] = +$(k).value; relook(); };
+$('rot-l').onclick = () => quarter(-1); $('rot-r').onclick = () => quarter(1);
+$('reset').onclick = () => { Object.assign(ph, PHOTO, { auto: false, user: {} }); look(); paint(); };
+$('kind').onclick = e => { const b = e.target.closest('button'); if (b) { ph.kind = b.dataset.v; ph.user = {}; look(); paint(); } };
 $('side').onclick = e => { const b = e.target.closest('button'); if (b) { ph.side = b.dataset.v; photoPanel(); paint(); } };
 $('use').onclick = () => {
   const by = Math.min(ph.d.y1, Math.round(ph.bottom)), { k } = begin(profile(ph.d, ph), 150);

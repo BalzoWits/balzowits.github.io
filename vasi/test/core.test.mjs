@@ -125,3 +125,17 @@ test('schizzo di mezzo profilo', () => {
   assert(d.half); assert(errore(d, { axis: 290 }) < 5, errore(d, { axis: 290 }));
 });
 test('foglio vuoto: nessun contorno', () => assert.equal(detect(scena(() => [230, 230, 225])), null));
+
+// come la prima foto vera dell'utente: mezzo profilo chiuso dall'asse, foglio a quadretti, tavolo scuro
+const quadretti = (gradi, scuro = 1) => scena((x0, y0) => {
+  const a = gradi * Math.PI / 180, x = 290 + (x0 - 290) * Math.cos(a) + (y0 - 400) * Math.sin(a), y = 400 - (x0 - 290) * Math.sin(a) + (y0 - 400) * Math.cos(a);
+  if (x0 < 70 || x0 > 520) { const v = 45 + 45 * Math.abs(Math.sin(x0 * 1.3) * Math.sin(y0 * .9)); return [v, v, v * .9]; }
+  const l = (205 - y0 / 20) * scuro, yy = Math.min(650, Math.max(150, y));
+  if (y > 146 && y < 654 && x < 294 && (Math.abs(x - 290) < 4 || Math.abs(290 - x - R(yy)) < 4 || ((y < 154 || y > 646) && 290 - x < R(yy)))) return [45, 42, 48];
+  return x0 % 60 < 2 || y0 % 75 < 2 ? [l * .72, l * .68, l * .68] : [l, l * .98, l * .93];
+});
+for (const g of [0, 2, -3]) test(`foglio a quadretti su tavolo scuro, asse disegnato, storto di ${g}°`, () => {
+  const d = detect(quadretti(g));
+  assert.equal(d.kind, 'carta'); assert.equal(d.only, 'sinistra'); assert(Math.abs(Math.abs(d.tilt) - Math.abs(g)) < .5, d.tilt); assert(Math.abs(d.axis - 290) < 5, d.axis);
+  if (!g) assert(errore(d, { side: d.only }) < 8, errore(d, { side: d.only }));
+});
