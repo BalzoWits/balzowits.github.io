@@ -2,18 +2,18 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<title>Vasi da uno schizzo</title>
+<title>Vase Maker</title>
 <meta name="description" content="Disegna il profilo di un vaso o fotografalo: la linea gira di 360° e diventa un modello da stampare in 3D, con lo spessore che vuoi">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23243f9e'/%3E%3Cpath d='M12 5h8c0 4-1 5 1 8 5 6 2 11-1 14h-8c-3-3-6-8-1-14 2-3 1-4 1-8z' fill='%23f7f8f6'/%3E%3Cpath d='M9 17c4 3 10 3 14 0' fill='none' stroke='%23243f9e' stroke-width='2'/%3E%3C/svg%3E">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js" } }</script>
 </head>
 <body data-step="start">
 <header>
-  <h1>Vasi da uno schizzo</h1>
+  <h1>Vase Maker</h1>
   <button id="new">Nuovo vaso</button>
 </header>
 <main>
@@ -86,6 +86,11 @@
       </section>
     </div>
     <div id="edit-panel">
+      <section id="alert" role="status" hidden>
+        <h2 id="alert-t"></h2>
+        <ul id="alert-l"></ul>
+        <button id="alert-b" class="full">Mostrami dove</button>
+      </section>
       <section>
         <h2>Linea</h2>
         <label class="range">Levigatura <output id="smooth-o"></output><input id="smooth" type="range" min="0" max="100" step="1"></label>
@@ -119,6 +124,6 @@
     </div>
   </aside>
 </main>
-<script type="module" src="app.js?v=3"></script>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

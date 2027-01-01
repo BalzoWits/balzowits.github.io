@@ -1,7 +1,7 @@
 :root{color-scheme:light dark;
   --bg:light-dark(#f7f8f6,#11151f);--ink:light-dark(#161c2e,#eceff5);--soft:light-dark(#545d73,#a3adc2);
   --line:light-dark(#d5dae2,#2c3548);--btn:light-dark(#e7ebf0,#232b3c);
-  --cobalt:#243f9e;--accent:light-dark(#243f9e,#9db2ff);--rule:light-dark(#dfe5ee,#1e2637);--warn:light-dark(#9a4a00,#ffb870)}
+  --cobalt:#243f9e;--accent:light-dark(#243f9e,#9db2ff);--rule:light-dark(#dfe5ee,#1e2637);--warn:light-dark(#9a4a00,#ffb870);--bad:light-dark(#c4251b,#ff7a6e);--badbg:light-dark(#fdeae7,#3a1a1c);--okbg:light-dark(#fff1de,#33261a)}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 "Familjen Grotesk",system-ui,sans-serif}
@@ -56,3 +56,6 @@ input{accent-color:var(--accent)}
   aside{border:0}
 }
 @media(max-width:520px){.big{grid-template-columns:1fr}.big button{min-height:112px}.bar button{padding-inline:11px}}
+/* avviso supporti */
+aside #alert{background:var(--okbg)}aside #alert.bad{background:var(--badbg)}
+#alert h2{color:var(--warn)}#alert.bad h2{color:var(--bad)}#alert li{font-size:15px;margin-top:6px}#alert .full{margin-top:12px;background:var(--ink);color:var(--bg)}

@@ -149,3 +149,14 @@ test('levigatura: toglie il tremolio e tiene gli spigoli', () => {
   assert(scarto(si) < scarto(mosso) * .75, `${scarto(si)} ${scarto(mosso)}`); assert(scarto(si) < scarto(no) * .6, `${scarto(si)} ${scarto(no)}`);
 });
 test('una curva morbida non è uno spigolo', () => assert.equal(C.corners(FORME.anfora).length, 0));
+
+test('supporti: dentro, fuori o nessuno', () => {
+  const z = (c, solid) => C.supports(C.section(c, { ...O, solid: !!solid }), solid).map(q => q.where).sort().join();
+  const cono = (a, su = 1) => C.resample([[su > 0 ? 20 : 20 + 40 * Math.tan(a), 0], [su > 0 ? 20 + 40 * Math.tan(a) : 20, 40]]);
+  assert.equal(z(FORME.cilindro), ''); assert.equal(z(FORME.cilindro, true), '');
+  assert.equal(z(cono(.75)), ''); assert.equal(z(cono(.75, -1)), ''); // 43 gradi
+  assert.equal(z(cono(1.1)), 'fuori'); assert.equal(z(cono(1.1, -1)), 'dentro'); // 63 gradi
+  assert.equal(z(cono(1.1, -1), true), 'dentro');
+  const s = C.supports(C.section(FORME.spalla, O)); // spalla quasi piatta a 90 mm
+  assert.equal(s.length, 1); assert.equal(s[0].where, 'dentro'); assert(s[0].angle > 80 && s[0].z0 > 80 && s[0].z1 < 95 && s[0].reach > 20, JSON.stringify({ ...s[0], line: 0 }));
+});

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as C from './core.js?v=3';
-import { detect, profile } from './trace.js?v=3';
+import * as C from './core.js?v=4';
+import { detect, profile } from './trace.js?v=4';
 
 const $ = id => document.getElementById(id), body = document.body;
 const KEY = 'vasi-v1', BED = 250; // lato del piatto di stampa, mm
@@ -12,7 +12,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const PAR = { smooth: 0, corners: true, pts: 8, wall: 2, floor: 3, hole: 0, solid: false, lock: true };
 let S = null;            // vaso: { base, off, ...PAR }
 let bg = null;           // foto dietro la linea: { img, ax, by, kr, kz } (mm per pixel)
-let cur = [], idx = [], sec = null;
+let cur = [], idx = [], sec = null, zones = [];
 let past = [], future = [];
 let tool = 'move', stroke = null, hold = null;
 let ph = null;           // foto in lavorazione
@@ -70,7 +70,7 @@ function rescale(kr, kz) {
 function refresh(newHandles) {
   cur = C.curveOf(S);
   if (newHandles || !idx.length) idx = C.handles(cur, S.pts);
-  sec = C.section(cur, S);
+  sec = C.section(cur, S); zones = sec.error ? [] : C.supports(sec, S.solid);
   panel(); build3d(); save();
 }
 
@@ -99,13 +99,35 @@ function panel() {
     if (n.includes('foro')) warn.push('Il foro è più largo del fondo, quindi non c’è: riducilo o allarga la base.');
     if (!S.solid && S.wall < .8) warn.push('Sotto 0,8 mm la parete è una sola passata di ugello da 0,4: è fragile.');
     if (Math.max(sec.top, sec.rmax * 2) > BED) warn.push(`Supera i ${BED} mm del piatto di stampa.`);
-    const o = C.overhang(S.solid ? { outer: sec.outer, inner: [] } : sec);
-    if (o > 52) warn.push(`Ci sono pareti inclinate di ${num(o, 0)}° dalla verticale: serviranno supporti.`);
+    if (zones.some(z => z.where === 'dentro' && z.angle > HARD)) warn.push('Così com’è, il vaso chiede supporti all’interno: guarda l’avviso in alto prima di stampare.');
     if (sec.outer[0][0] < sec.top * .1) warn.push('La base è molto stretta: può cadere, anche durante la stampa.');
   }
+  alertPanel();
   $('facts').innerHTML = facts.map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('');
   $('warn').innerHTML = warn.map(w => `<li>${w}</li>`).join('');
 }
+
+// avviso sui supporti: dentro il vaso non si riescono a togliere
+const HARD = 60; // fra LIMIT e HARD di solito si stampa ancora, con qualche sbavatura
+function alertPanel() {
+  const inn = zones.filter(z => z.where === 'dentro'), out = zones.filter(z => z.where === 'fuori'), li = [];
+  const hard = inn.some(z => z.angle > HARD), worst = a => num(Math.max(...a.map(z => z.angle)), 0) + '°';
+  const at = a => a.map(z => z.z1 - z.z0 < 3 ? `a ${num(z.z1, 0)} mm` : `fra ${num(z.z0, 0)} e ${num(z.z1, 0)} mm`).join(', ').replace(/, ([^,]*)$/, ' e $1');
+  $('alert').hidden = !zones.length; $('alert').classList.toggle('bad', hard);
+  $('alert-t').textContent = hard ? (S.solid ? 'Non stampabile a spirale' : 'Supporti dentro il vaso') : inn.length ? 'Parete interna al limite' : 'Supporti all’esterno';
+  if (inn.length) {
+    li.push(`Dentro, ${at(inn)} di altezza, la parete si chiude troppo in piano: fino a ${worst(inn)} dalla verticale.`);
+    if (hard) {
+      const mouth = 2 * (sec.inner[0]?.[0] ?? 0);
+      li.push(S.solid ? 'In modalità vaso i supporti non ci sono: lì la parete cederebbe o resterebbero buchi.'
+        : `I supporti finirebbero all’interno e andrebbero tolti dalla bocca, larga ${num(mouth, 0)} mm${mouth < 80 ? ': la mano non ci passa.' : '.'}`);
+      li.push('Per evitarli, in quei punti fai salire la linea a circa 45°: sposta i punti o ridisegna il tratto.');
+    } else li.push('Di solito si stampa anche senza supporti, con layer sottili e ventola al massimo.');
+  }
+  if (out.length) li.push(`Fuori, ${at(out)} di altezza, la parete sporge fino a ${worst(out)}: ${S.solid ? 'a spirale può cedere.' : out.some(z => z.angle > HARD) ? 'servono supporti, ma da fuori si tolgono.' : 'è al limite, spesso si stampa anche senza supporti.'}`);
+  $('alert-l').innerHTML = li.map(x => `<li>${x}</li>`).join('');
+}
+$('alert-b').onclick = () => { stopSpin(); cutView = zones.some(z => z.where === 'dentro'); if (small.matches) { tab('vase'); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' }); } frame3d(-.5); };
 
 for (const k in RANGES) {
   $(k).addEventListener('input', () => {
@@ -195,6 +217,12 @@ function paint() {
     }
     g.strokeStyle = colors.accent; g.lineWidth = 2; g.globalAlpha = .45; path(cur, -1); g.stroke(); g.globalAlpha = 1;
     g.lineWidth = 3.5; path(cur, 1); g.stroke();
+    // tratti che chiedono supporti: rosso dentro, arancio fuori
+    for (const z of zones) for (const k of [1, -1]) {
+      g.strokeStyle = z.where === 'dentro' ? '#e0352b' : '#f08a1d'; g.lineWidth = 6; g.globalAlpha = k > 0 ? 1 : .6;
+      path(z.line.map(p => [p[0], p[1] + sec.zmin]), k); g.stroke();
+    }
+    g.globalAlpha = 1; g.strokeStyle = colors.accent;
     if (tool === 'move') for (const [k, i] of idx.entries()) {
       g.beginPath(); g.arc(X(cur[i][0]), Y(cur[i][1]), hold?.k === k ? 11 : 7.5, 0, 7);
       g.fillStyle = hold?.k === k ? colors.accent : colors.bg; g.fill(); g.lineWidth = 2.5; g.stroke();
@@ -395,9 +423,10 @@ function init3d() {
   const root = new THREE.Group(); root.rotation.x = -Math.PI / 2; scene.add(root); // z in alto come nella stampa
   scene.add(new THREE.HemisphereLight(0xffffff, 0x6f83c8, 1.7));
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(-1.2, 1.5, 1.4); scene.add(key);
+  const low = new THREE.DirectionalLight(0xffffff, 1.3); low.position.set(.6, -1.4, 1); scene.add(low); // per vedere i soffitti
   const grid = new THREE.GridHelper(BED, 10, 0x9db2ff, 0x5069c4); grid.position.y = -.3; scene.add(grid);
-  const vase = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ color: 0xf3f2ec, roughness: .45, side: THREE.DoubleSide })); root.add(vase);
-  const fm = new THREE.MeshStandardMaterial({ color: 0xe0453a, roughness: .8, side: THREE.DoubleSide, emissive: 0x7a1a14 });
+  const vase = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, side: THREE.DoubleSide })); root.add(vase);
+  const fm = new THREE.MeshStandardMaterial({ color: 0x9db2ff, roughness: .8, side: THREE.DoubleSide, emissive: 0x2c3f8f });
   const faces = [0, 1].map(() => { const p = new THREE.Group(), m = new THREE.Mesh(new THREE.BufferGeometry(), fm); m.rotation.x = Math.PI / 2; p.add(m); root.add(p); p.m = m; return p; });
   return { ren, scene, cam, ctl, vase, faces };
 }
@@ -410,21 +439,33 @@ function build3d() {
   // normale morbida fra due lati quasi allineati, spigolo vivo altrimenti
   const mix = (i, j) => { const a = nor[i], b = nor[(j + n) % n]; if (a[0] * b[0] + a[1] * b[1] < .82) return a; const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y); return [x / l, y / l]; };
   const pos = new Float32Array(SEG * m * 18), nrm = new Float32Array(SEG * m * 18), cs = Array.from({ length: SEG + 1 }, (_, j) => [Math.cos(2 * Math.PI * j / SEG), Math.sin(2 * Math.PI * j / SEG)]);
+  // colora i lati che chiedono supporti
+  const inner = new Set(sec.inner), base = new THREE.Color(0xf3f2ec), tint = { dentro: new THREE.Color(0xe0352b), fuori: new THREE.Color(0xf08a1d) };
+  const col = P.slice(0, m).map((a, i) => {
+    const b = P[(i + 1) % n], isIn = inner.has(a) && inner.has(b), isOut = !inner.has(a) && !inner.has(b), z = (a[1] + b[1]) / 2;
+    const dr = b[0] - a[0], dz = isIn ? a[1] - b[1] : b[1] - a[1];
+    const hit = k => zones.some(q => q.where === k && z >= q.z0 - .5 && z <= q.z1 + .5);
+    if (isIn && hit('dentro') && Math.atan2(dr, dz) > .8) return tint.dentro;
+    if (isOut && hit('fuori') && Math.atan2(dr, dz) > .8) return tint.fuori;
+    if (S.solid && isOut && a[1] < P[n - 1][1] && i < m - 1 && hit('dentro') && Math.atan2(-dr, dz) > .8) return tint.dentro;
+    return base;
+  });
+  const rgb = new Float32Array(SEG * m * 18); for (let j = 0, q = 0; j < SEG; j++) for (const c of col) for (let k = 0; k < 6; k++) { rgb[q++] = c.r; rgb[q++] = c.g; rgb[q++] = c.b; }
   const ends = []; for (let i = 0; i < m; i++) ends.push([P[i], mix(i, i - 1), P[(i + 1) % n], mix(i, (i + 1) % n)]);
   let o = 0; const put = (p, q, c) => { pos[o] = p[0] * c[0]; nrm[o++] = q[0] * c[0]; pos[o] = p[0] * c[1]; nrm[o++] = q[0] * c[1]; pos[o] = p[1]; nrm[o++] = q[1]; };
   for (let j = 0; j < SEG; j++) for (const [a, na, b, nb] of ends) { const c = cs[j], d = cs[j + 1]; put(a, na, c); put(a, na, d); put(b, nb, d); put(a, na, c); put(b, nb, d); put(b, nb, c); }
   vase.geometry.dispose(); vase.geometry = new THREE.BufferGeometry();
-  vase.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); vase.geometry.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  vase.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3)); vase.geometry.setAttribute('normal', new THREE.BufferAttribute(nrm, 3)); vase.geometry.setAttribute('color', new THREE.BufferAttribute(rgb, 3));
   const shape = new THREE.ShapeGeometry(new THREE.Shape(P.map(p => new THREE.Vector2(...p))));
   faces[0].m.geometry.dispose(); faces.forEach(f => f.m.geometry = shape);
   three.per = m * 6;
 }
 function size3d() { if (!three) return; const r = $('room').getBoundingClientRect(); if (!r.width) return; three.ren.setPixelRatio(Math.min(2, devicePixelRatio)); three.ren.setSize(r.width, r.height, false); three.cam.aspect = r.width / r.height; three.cam.updateProjectionMatrix(); }
-function frame3d() {
+function frame3d(up = .42) {
   requestAnimationFrame(() => {
     if (!three || sec.error) return; size3d();
     const R = Math.hypot(sec.top / 2, sec.rmax) * 1.12, a = Math.tan(16 * Math.PI / 180) * Math.min(1, three.cam.aspect);
-    three.ctl.target.set(0, sec.top * .47, 0); three.cam.position.copy(three.ctl.target).add(new THREE.Vector3(.25, .42, 1).normalize().multiplyScalar(R / Math.sin(Math.atan(a)))); three.ctl.update(); draw3d();
+    three.ctl.target.set(0, sec.top * .47, 0); three.cam.position.copy(three.ctl.target).add(new THREE.Vector3(.25, up, 1).normalize().multiplyScalar(R / Math.sin(Math.atan(a)))); three.ctl.update(); draw3d();
   });
 }
 function draw3d() { if (three && !raf) raf = requestAnimationFrame(() => { raf = 0; render(); }); }
@@ -439,7 +480,7 @@ function render() {
 let spinT = 0;
 function stopSpin() { cancelAnimationFrame(spinT); turn = 1; }
 function spin() {
-  stopSpin(); cutView = false; if (calm.matches) return draw3d();
+  stopSpin(); cutView = false; if (three && three.cam.position.y < three.ctl.target.y) frame3d(); if (calm.matches) return draw3d();
   let t0 = null; turn = 0;
   const go = t => { t0 ??= t; const f = Math.min(1, (t - t0) / 1900); turn = f < .5 ? 2 * f * f : 1 - (2 - 2 * f) ** 2 / 2; draw3d(); if (f < 1) spinT = requestAnimationFrame(go); else turn = 1; };
   spinT = requestAnimationFrame(go);

@@ -286,21 +286,30 @@ export function volume(poly) {
 // capienza fino all'orlo
 export const capacity = inner => inner.length ? volume([[0, inner[inner.length - 1][1]], ...[...inner].reverse(), [0, inner[0][1]]]) : 0;
 
-// inclinazione massima dalla verticale (gradi) delle pareti rivolte in basso, su tratti di almeno 3 mm
-export function overhang(s) {
-  let worst = 0;
-  const walk = (line, sign) => {
-    const p = resample(line, 300);
-    for (let i = 0, j = 0; i < p.length; i++) {
-      while (j < p.length && dist(p[i], p[j]) < 3) j++;
-      if (j >= p.length) break;
-      const dr = sign * (p[j][0] - p[i][0]);
-      if (dr > 0) worst = Math.max(worst, Math.atan2(dr, Math.max(0, p[j][1] - p[i][1])) * 180 / Math.PI);
+// Tratti che in stampa restano senza appoggio: pareti rivolte in basso oltre LIMIT gradi dalla verticale.
+// where: 'dentro' (il soffitto della cavità: lì i supporti non si tolgono) o 'fuori'. z in mm dalla base.
+export const LIMIT = 50;
+export function supports(s, solid = false) {
+  const zones = [];
+  const walk = (line, sign, where) => {
+    const len = line.reduce((t, p, i) => i ? t + dist(p, line[i - 1]) : 0, 0), n = Math.max(20, Math.ceil(len / .5)), p = resample(line, n + 1);
+    const w = Math.max(1, Math.round(1.5 / (len / n)));
+    let z = null;
+    const close = () => { if (z && z.reach >= 1.5) zones.push(z); z = null; };
+    for (let i = 0; i < p.length; i++) {
+      const a = p[Math.max(0, i - w)], b = p[Math.min(n, i + w)], dr = sign * (b[0] - a[0]);
+      const ang = dr > 0 ? Math.atan2(dr, Math.max(0, b[1] - a[1])) * 180 / Math.PI : 0;
+      if (ang <= LIMIT) { close(); continue; }
+      z ??= { where, z0: p[i][1], z1: p[i][1], angle: 0, reach: 0, line: [] };
+      if (z.line.length) z.reach += Math.max(0, sign * (p[i][0] - z.line[z.line.length - 1][0]));
+      z.line.push(p[i]); z.z0 = Math.min(z.z0, p[i][1]); z.z1 = Math.max(z.z1, p[i][1]); z.angle = Math.max(z.angle, ang);
     }
+    close();
   };
-  walk(s.outer, 1);
-  if (s.inner.length > 1) walk([...s.inner].reverse(), -1);
-  return worst;
+  walk(s.outer, 1, 'fuori');
+  // nella modalità a spirale la parete interna segue quella esterna
+  if (solid) walk(s.outer, -1, 'dentro'); else if (s.inner.length > 1) walk([...s.inner].reverse(), -1, 'dentro');
+  return zones;
 }
 
 export function stl({ pos, tri }) {
