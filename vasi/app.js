@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as C from './core.js?v=4';
-import { detect, profile } from './trace.js?v=4';
+import * as C from './core.js?v=5';
+import { detect, profile } from './trace.js?v=5';
 
 const $ = id => document.getElementById(id), body = document.body;
 const KEY = 'vasi-v1', BED = 250; // lato del piatto di stampa, mm
@@ -15,6 +15,7 @@ let bg = null;           // foto dietro la linea: { img, ax, by, kr, kz } (mm pe
 let cur = [], idx = [], sec = null, zones = [];
 let past = [], future = [];
 let tool = 'move', stroke = null, hold = null;
+let trial = null;        // correzione in prova: { snap, past, future, cur, sec, zones, before }
 let ph = null;           // foto in lavorazione
 let view = { s: 1, ox: 0, oy: 0 };
 
@@ -47,7 +48,7 @@ function hist(from, to) {
   if (bg && oldH.scale && S.scale) { bg.kr *= S.scale[0] / oldH.scale[0]; bg.kz *= S.scale[1] / oldH.scale[1]; }
   refresh(true); fit(); paint();
 }
-let saveT; function store() { if (S) try { localStorage.setItem(KEY, snap()); } catch { /* memoria piena o bloccata */ } }
+let saveT; function store() { if (S) try { localStorage.setItem(KEY, trial ? trial.snap : snap()); } catch { /* memoria piena o bloccata */ } }
 function save() { clearTimeout(saveT); saveT = setTimeout(store, 400); }
 addEventListener('pagehide', store);
 
@@ -68,11 +69,60 @@ function rescale(kr, kz) {
 
 // ricalcola tutto da S
 function refresh(newHandles) {
+  if (trial) trial.before = false;
   cur = C.curveOf(S);
   if (newHandles || !idx.length) idx = C.handles(cur, S.pts);
   sec = C.section(cur, S); zones = sec.error ? [] : C.supports(sec, S.solid);
-  panel(); build3d(); save();
+  panel(); build3d(); save(); if (trial) trialPanel();
 }
+
+// ---------- correzione per la stampa: si prova, poi si tiene o si scarta
+const TILT = a => 50 - a; // cursore 0-25: da 50 a 25 gradi dalla verticale
+function propose() { S.base = C.repair(S.fix.src, { ang: TILT(S.fix.ang), mix: S.fix.mix, out: S.fix.out }); S.smooth = 0; }
+function startTrial() {
+  stopSpin();
+  trial = { snap: snap(), past, future, cur, sec, zones, before: false };
+  past = []; future = []; tool = 'move';
+  S.fix = { src: cur.map(p => [...p]), ang: 5, mix: 50, out: S.solid || !zones.some(z => z.where === 'dentro') };
+  S.off = S.off.map(() => [0, 0]); propose();
+  body.dataset.fix = '1'; cutView = true;
+  refresh(true); hint(); fit(); paint(); frame3d(); scrollTo({ top: 0, behavior: calm.matches ? 'auto' : 'smooth' });
+}
+function endTrial(keep) {
+  const t = trial; trial = null; delete body.dataset.fix;
+  if (keep) { delete S.fix; past = [...t.past, t.snap]; future = []; } else { S = JSON.parse(t.snap); past = t.past; future = t.future; }
+  refresh(true); hint(); fit(); paint(); frame3d();
+}
+function compare(before) {
+  if (before) { ({ cur, sec, zones } = trial); trial.before = true; build3d(); trialPanel(); } else refresh();
+  paint(); draw3d();
+}
+function trialPanel() {
+  const f = S.fix, b = trial.before;
+  for (const x of $('cmp').children) x.setAttribute('aria-pressed', !!+x.dataset.v === b);
+  $('ang').value = f.ang; $('ang-o').textContent = `massimo ${TILT(f.ang)}°`;
+  $('mix').value = f.mix; $('mix-o').textContent = f.mix === 50 ? 'Metà e metà' : '';
+  $('out').checked = f.out; $('out-l').hidden = S.solid;
+  for (const k of ['ang', 'mix', 'out', 'undo', 'redo', 't-move', 't-draw']) $(k).disabled = b;
+  if (!b) { $('undo').disabled = !past.length; $('redo').disabled = !future.length; }
+  const inn = zones.filter(z => z.where === 'dentro').length, ext = zones.length - inn, n = x => x === 1 ? '1 punto critico' : x + ' punti critici';
+  const txt = [inn && n(inn) + ' dentro', ext && n(ext) + ' fuori'].filter(Boolean).join(', ');
+  $('fix-s').className = inn ? 'bad' : '';
+  $('fix-s').textContent = sec.error || (b ? `Prima: ${txt}.` : !zones.length ? 'Nessun punto critico: si stampa senza supporti.' : inn ? `Ancora da correggere: ${txt}.` : `Dentro è a posto. Fuori: ${n(ext)}, ma lì i supporti si tolgono.`);
+  $('again').hidden = b || !inn; $('fix-ok').disabled = b || !!sec.error;
+  const size = s => s.error ? null : [2 * (s.solid ? 0 : s.inner[0]?.[0] ?? s.outer[s.outer.length - 1][0]), s.rmax * 2, s.top, C.capacity(s.inner) / 1e6];
+  const now = C.section(C.curveOf(S), S), x = size(trial.sec), y = size(now);
+  $('fix-f').innerHTML = !x || !y ? '' : ['Bocca', 'Larghezza', 'Altezza', 'Capienza'].map((k, i) => i === 3 && S.solid ? '' : `<dt>${k}</dt><dd>${num(x[i], i === 3 ? 2 : 0)} → ${num(y[i], i === 3 ? 2 : 0)} ${i === 3 ? 'L' : 'mm'}</dd>`).join('');
+}
+$('fix').onclick = startTrial;
+$('fix-ok').onclick = () => endTrial(true); $('fix-no').onclick = () => endTrial(false);
+$('cmp').onclick = e => { const b = e.target.closest('button'); if (b) compare(!!+b.dataset.v); };
+$('again').onclick = () => { remember(); S.fix.src = cur.map(p => [...p]); S.off = S.off.map(() => [0, 0]); propose(); refresh(true); fit(); paint(); draw3d(); };
+for (const k of ['ang', 'mix']) {
+  $(k).addEventListener('input', () => { before ??= snap(); S.fix[k] = +$(k).value; propose(); refresh(true); paint(); draw3d(); });
+  $(k).addEventListener('change', () => { if (before) { past.push(before); future = []; before = null; trialPanel(); } });
+}
+$('out').onchange = () => { remember(); S.fix.out = $('out').checked; propose(); refresh(true); paint(); draw3d(); };
 
 // ---------- pannello
 const RANGES = { smooth: v => v ? num(v, 0) + '%' : 'Identica al disegno', pts: v => num(v, 0), wall: v => num(v) + ' mm', floor: v => num(v) + ' mm', hole: v => v ? num(v, 0) + ' mm' : 'Nessuno' };
@@ -215,6 +265,9 @@ function paint() {
       for (const k of [1, -1]) { path(sec.poly.map(p => [p[0], p[1] + sec.zmin]), k); g.closePath(); g.fill(); }
       g.globalAlpha = 1;
     }
+    if (trial && !trial.before) { // la linea di prima, per confronto
+      g.strokeStyle = colors.soft; g.lineWidth = 2; g.setLineDash([3, 6]); for (const k of [1, -1]) { path(trial.cur, k); g.stroke(); } g.setLineDash([]);
+    }
     g.strokeStyle = colors.accent; g.lineWidth = 2; g.globalAlpha = .45; path(cur, -1); g.stroke(); g.globalAlpha = 1;
     g.lineWidth = 3.5; path(cur, 1); g.stroke();
     // tratti che chiedono supporti: rosso dentro, arancio fuori
@@ -223,7 +276,7 @@ function paint() {
       path(z.line.map(p => [p[0], p[1] + sec.zmin]), k); g.stroke();
     }
     g.globalAlpha = 1; g.strokeStyle = colors.accent;
-    if (tool === 'move') for (const [k, i] of idx.entries()) {
+    if (tool === 'move' && !trial?.before) for (const [k, i] of idx.entries()) {
       g.beginPath(); g.arc(X(cur[i][0]), Y(cur[i][1]), hold?.k === k ? 11 : 7.5, 0, 7);
       g.fillStyle = hold?.k === k ? colors.accent : colors.bg; g.fill(); g.lineWidth = 2.5; g.stroke();
     }
@@ -239,6 +292,7 @@ let pen = null;
 ed.addEventListener('pointerdown', e => {
   if (pen !== null || e.button) return;
   const p = at(e), st = body.dataset.step;
+  if (trial?.before) return;
   if (st === 'photo') { if (!grabPhoto(p, e.pointerType)) return; }
   else if (st === 'draw') { stroke = [un(...p)]; hint(''); }
   else if (st === 'edit' && tool === 'draw') stroke = [un(Math.abs(p[0] - view.ox) + view.ox, p[1])];
@@ -283,7 +337,7 @@ function release(e) {
   }
   if (stroke) {
     const out = C.redraw(cur, stroke, 26 / view.s);
-    if (out) { remember(); S.base = out; S.off = out.map(() => [0, 0]); S.smooth = 0; refresh(true); hint(); }
+    if (out) { remember(); S.base = out; S.off = out.map(() => [0, 0]); S.smooth = 0; if (S.fix) S.fix.src = out; refresh(true); hint(); }
     else if (stroke.length > 3) hint('Non ho toccato nulla: il tratto deve partire o finire sulla linea blu.');
     stroke = null;
   }
@@ -355,10 +409,21 @@ function paintPhoto() {
   const line = (x0, y0, x1, y1, on) => { for (const [c, l] of [['#fff', on ? 7 : 5], ['#243f9e', on ? 4 : 2]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); } };
   if (ph.d) {
     const b = Math.min(ph.d.y1, Math.round(ph.bottom)), line = C.smooth(C.resample(profile(ph.d, ph)), ph.smooth, ph.corners);
-    for (const sign of [1, -1]) for (const [c, l] of [['#fff', 7], ['#e0453a', 3.5]]) {
+    for (const sign of [1, -1]) for (const [c, l] of [['#fff', 7], ['#0b8f63', 3.5]]) {
       g.strokeStyle = c; g.lineWidth = l; g.beginPath();
       line.forEach(([r, z], i) => g[i ? 'lineTo' : 'moveTo'](px(ph.axis + sign * r), py(b - z))); g.stroke();
     }
+    // punti critici per la stampa, già qui
+    const k = 150 / line[line.length - 1][1], o = { ...PAR, ...(S ? { wall: S.wall, floor: S.floor, solid: S.solid } : {}), hole: 0 };
+    const s = C.section(line.map(p => [p[0] * k, p[1] * k]), o), crit = s.error ? [] : C.supports(s, o.solid);
+    for (const q of crit) for (const sign of [1, -1]) {
+      g.strokeStyle = q.where === 'dentro' ? '#e0352b' : '#f08a1d'; g.lineWidth = 6; g.beginPath();
+      q.line.forEach(([r, z], i) => g[i ? 'lineTo' : 'moveTo'](px(ph.axis + sign * r / k), py(b - (z + s.zmin) / k))); g.stroke();
+    }
+    const inn = crit.some(q => q.where === 'dentro');
+    $('pcrit').hidden = !crit.length; $('pcrit').classList.toggle('soft', !inn);
+    $('pcrit').textContent = inn ? 'In rosso i punti che chiederebbero supporti dentro il vaso. Nel prossimo passo puoi correggerli.' : 'In arancio i punti che chiedono supporti all’esterno.';
+  } else { $('pcrit').hidden = true;
   }
   g.setLineDash([10, 6]); line(px(ph.axis), v.y, px(ph.axis), v.y + h, ph.grab === 'axis'); g.setLineDash([]);
   for (const k of ['top', 'bottom']) line(v.x, py(ph[k]), v.x + w, py(ph[k]), ph.grab === k);
@@ -428,7 +493,8 @@ function init3d() {
   const vase = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .45, side: THREE.DoubleSide })); root.add(vase);
   const fm = new THREE.MeshStandardMaterial({ color: 0x9db2ff, roughness: .8, side: THREE.DoubleSide, emissive: 0x2c3f8f });
   const faces = [0, 1].map(() => { const p = new THREE.Group(), m = new THREE.Mesh(new THREE.BufferGeometry(), fm); m.rotation.x = Math.PI / 2; p.add(m); root.add(p); p.m = m; return p; });
-  return { ren, scene, cam, ctl, vase, faces };
+  const ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: 0xe0352b, transparent: true, opacity: .2, depthTest: false, depthWrite: false, side: THREE.DoubleSide })); ghost.renderOrder = 2; root.add(ghost);
+  return { ren, scene, cam, ctl, vase, faces, ghost };
 }
 let cutView = false, turn = 1, raf = 0;
 function build3d() {
@@ -451,6 +517,9 @@ function build3d() {
     return base;
   });
   const rgb = new Float32Array(SEG * m * 18); for (let j = 0, q = 0; j < SEG; j++) for (const c of col) for (let k = 0; k < 6; k++) { rgb[q++] = c.r; rgb[q++] = c.g; rgb[q++] = c.b; }
+  const pos2 = []; // soffitti critici, visibili attraverso la parete nel vaso intero
+  if (!S.solid) col.forEach((c, i) => { if (c === tint.dentro) for (let j = 0; j < SEG; j++) { const a = P[i], b = P[(i + 1) % n], q = (p, k) => [p[0] * cs[k][0], p[0] * cs[k][1], p[1]]; pos2.push(...q(a, j), ...q(a, j + 1), ...q(b, j + 1), ...q(a, j), ...q(b, j + 1), ...q(b, j)); } });
+  three.ghost.geometry.dispose(); three.ghost.geometry = new THREE.BufferGeometry(); three.ghost.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos2), 3)); three.ghost.has = pos2.length > 0;
   const ends = []; for (let i = 0; i < m; i++) ends.push([P[i], mix(i, i - 1), P[(i + 1) % n], mix(i, (i + 1) % n)]);
   let o = 0; const put = (p, q, c) => { pos[o] = p[0] * c[0]; nrm[o++] = q[0] * c[0]; pos[o] = p[0] * c[1]; nrm[o++] = q[0] * c[1]; pos[o] = p[1]; nrm[o++] = q[1]; };
   for (let j = 0; j < SEG; j++) for (const [a, na, b, nb] of ends) { const c = cs[j], d = cs[j + 1]; put(a, na, c); put(a, na, d); put(b, nb, d); put(a, na, c); put(b, nb, d); put(b, nb, c); }
@@ -474,6 +543,7 @@ function render() {
   const part = turn < 1 ? turn : cutView ? .5 : 1, j = Math.max(0, Math.round(SEG * part));
   three.vase.geometry.setDrawRange(0, j * three.per);
   three.faces.forEach((f, i) => { f.visible = part < 1; f.rotation.z = i ? 2 * Math.PI * j / SEG : 0; });
+  three.ghost.visible = three.ghost.has && part === 1;
   three.ren.render(three.scene, three.cam);
   $('v-full').setAttribute('aria-pressed', !cutView); $('v-cut').setAttribute('aria-pressed', cutView);
 }

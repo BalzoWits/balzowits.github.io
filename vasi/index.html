@@ -6,7 +6,7 @@
 <meta name="description" content="Disegna il profilo di un vaso o fotografalo: la linea gira di 360° e diventa un modello da stampare in 3D, con lo spessore che vuoi">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23243f9e'/%3E%3Cpath d='M12 5h8c0 4-1 5 1 8 5 6 2 11-1 14h-8c-3-3-6-8-1-14 2-3 1-4 1-8z' fill='%23f7f8f6'/%3E%3Cpath d='M9 17c4 3 10 3 14 0' fill='none' stroke='%23243f9e' stroke-width='2'/%3E%3C/svg%3E">
 <script src="/torna.js" defer></script>
 <script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js" } }</script>
@@ -62,6 +62,7 @@
       <section>
         <h2>Contorno</h2>
         <p class="note">Se non sono al posto giusto, trascina sulla foto l’asse centrale e le righe di bocca e base.</p>
+        <p class="crit" id="pcrit" role="status" hidden></p>
         <label class="range">Levigatura <output id="psmooth-o"></output><input id="psmooth" type="range" min="0" max="100" step="1"></label>
         <label class="check"><input id="pcorners" type="checkbox"> Mantieni gli spigoli</label>
         <button id="use" class="main">Usa questa linea</button>
@@ -85,10 +86,32 @@
         <label class="range">Sensibilità <output id="sens-o"></output><input id="sens" type="range" min="0" max="100" step="5"></label>
       </section>
     </div>
+    <div id="fix-panel">
+      <section>
+        <h2>Ti piace così?</h2>
+        <p class="note">È una prova: il tuo vaso cambia solo se la tieni. Puoi anche spostare i punti sulla linea.</p>
+        <div class="seg wide" id="cmp" role="group" aria-label="Confronto"><button data-v="1">Prima</button><button data-v="0">Dopo</button></div>
+        <p id="fix-s" role="status"></p>
+        <button id="again" class="full">Correggi anche questi</button>
+        <div class="pair" id="fix-go"><button id="fix-no">Lascia com’era</button><button id="fix-ok" class="main">Tieni questa</button></div>
+      </section>
+      <section>
+        <h2>Cambia la correzione</h2>
+        <label class="range">Pareti più dritte <output id="ang-o"></output><input id="ang" type="range" min="0" max="25" step="1"></label>
+        <label class="range">Come correggere <output id="mix-o"></output><input id="mix" type="range" min="0" max="100" step="5"></label>
+        <div class="ends"><span>Stringi le pance</span><span>Allarga le strozzature</span></div>
+        <label class="check" id="out-l"><input id="out" type="checkbox"> Correggi anche le sporgenze esterne</label>
+      </section>
+      <section>
+        <h2>Cosa cambia</h2>
+        <dl id="fix-f"></dl>
+      </section>
+    </div>
     <div id="edit-panel">
       <section id="alert" role="status" hidden>
         <h2 id="alert-t"></h2>
         <ul id="alert-l"></ul>
+        <button id="fix" class="main">Correggi per la stampa</button>
         <button id="alert-b" class="full">Mostrami dove</button>
       </section>
       <section>
@@ -124,6 +147,6 @@
     </div>
   </aside>
 </main>
-<script type="module" src="app.js?v=4"></script>
+<script type="module" src="app.js?v=5"></script>
 </body>
 </html>

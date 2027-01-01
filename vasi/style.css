@@ -59,3 +59,10 @@ input{accent-color:var(--accent)}
 /* avviso supporti */
 aside #alert{background:var(--okbg)}aside #alert.bad{background:var(--badbg)}
 #alert h2{color:var(--warn)}#alert.bad h2{color:var(--bad)}#alert li{font-size:15px;margin-top:6px}#alert .full{margin-top:12px;background:var(--ink);color:var(--bg)}
+#alert .main{margin-top:12px}#alert .main+.full{margin-top:8px;background:var(--btn);color:var(--ink)}
+.crit{margin-top:12px;font-size:15px;font-weight:500;color:var(--bad)}.crit.soft{color:var(--warn)}
+/* prova della correzione */
+#fix-panel,[data-fix] #edit-panel{display:none}[data-fix] #new{visibility:hidden}[data-step=edit][data-fix] #fix-panel{display:block}
+#cmp{margin-top:12px}#fix-s{margin-top:12px;font-weight:600}#fix-s.bad{color:var(--bad)}#fix-go{margin-top:12px}#fix-go button{margin:0;min-height:50px}
+.ends{display:flex;justify-content:space-between;font-size:14px;color:var(--soft)}
+#fix-f{display:grid;grid-template-columns:1fr auto;gap:4px 12px}#fix-f dt{color:var(--soft)}#fix-f dd{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}

@@ -160,3 +160,15 @@ test('supporti: dentro, fuori o nessuno', () => {
   const s = C.supports(C.section(FORME.spalla, O)); // spalla quasi piatta a 90 mm
   assert.equal(s.length, 1); assert.equal(s[0].where, 'dentro'); assert(s[0].angle > 80 && s[0].z0 > 80 && s[0].z1 < 95 && s[0].reach > 20, JSON.stringify({ ...s[0], line: 0 }));
 });
+
+test('correzione: niente più supporti, e non tocca ciò che va già bene', () => {
+  for (const [nome, c] of Object.entries(FORME)) for (const mix of [0, 50, 100]) for (const out of [false, true]) {
+    const s = C.section(C.repair(c, { mix, out }), O);
+    assert(!s.error, nome + s.error); semplice(s.poly);
+    const z = C.supports(s).filter(q => out || q.where === 'dentro');
+    assert.equal(z.length, 0, `${nome} mix ${mix} out ${out}: ${z.map(q => q.where + ' ' + q.angle.toFixed(0) + ' a ' + q.z0.toFixed(0))}`);
+  }
+  for (const c of [FORME.cilindro, FORME.cono]) { const q = C.repair(c); assert(Math.max(...q.map((p, i) => Math.hypot(p[0] - c[i][0], p[1] - c[i][1]))) < .3); }
+  // la spalla è a 90 mm: in basso la linea resta la stessa
+  const q = C.repair(FORME.spalla); for (const p of q) if (p[1] < 60) assert(Math.abs(p[0] - (40 + 10 * p[1] / 90)) < .1, p.join());
+});

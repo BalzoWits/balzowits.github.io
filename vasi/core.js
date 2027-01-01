@@ -312,6 +312,32 @@ export function supports(s, solid = false) {
   return zones;
 }
 
+// Corregge i tratti troppo in piano: nessuna parete oltre ang gradi dalla verticale, dove la linea va già bene non cambia.
+// mix: 0 stringe le pance, 100 allarga le strozzature. out: corregge anche le sporgenze esterne.
+export function repair(curve, { ang = 45, mix = 50, out = false } = {}) {
+  const c = clean(curve, 1), src = resample(c.pts, 800), H = src[src.length - 1][1], n = 600;
+  const kIn = Math.tan(ang * Math.PI / 180), kOut = out ? kIn : Infinity, f = mix / 100;
+  const r = [], moved = [];
+  for (let i = 0; i <= n; i++) {
+    const z = H * i / n;
+    // la forma più larga e la più stretta che rispettano l'inclinazione: ogni media fra le due la rispetta
+    let hi = -Infinity, lo = Infinity;
+    for (const [q, y] of src) {
+      const d = z - y, a = d > 0 ? kIn * d : d < 0 ? kOut * -d : 0, b = d > 0 ? kOut * d : d < 0 ? kIn * -d : 0;
+      if (q - a > hi) hi = q - a;
+      if (q + b < lo) lo = q + b;
+    }
+    // senza punti esattamente a questa quota il limite infinito non dice nulla
+    if (!out) { const e = H / n; for (const [q, y] of src) if (Math.abs(z - y) <= e) { if (q > hi) hi = q; if (q < lo) lo = q; } }
+    r.push(Math.max(0, lo + (hi - lo) * f)); moved.push(hi - lo > .4 ? 1 : 0);
+  }
+  // smussa gli angoli nati dalla correzione, solo lì attorno
+  const w = Math.round(n * .025), mean = (v, i, m) => { let s = 0; for (let k = -m; k <= m; k++) s += v[Math.min(n, Math.max(0, i + k))]; return s / (2 * m + 1); };
+  const near = moved.map((_, i) => mean(moved, i, w)), mask = near.map((_, i) => mean(near, i, w));
+  const soft = r.map((v, i) => { const m = Math.min(w, i, n - i); return v + (mean(r, i, m) - v) * Math.min(1, mask[i]); });
+  return resample(soft.map((v, i) => [v, H * i / n + c.zmin]));
+}
+
 export function stl({ pos, tri }) {
   const n = tri.length / 3, buf = new ArrayBuffer(84 + n * 50), v = new DataView(buf);
   v.setUint32(80, n, true);
