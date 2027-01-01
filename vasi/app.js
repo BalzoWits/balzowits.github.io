@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as C from './core.js?v=5';
-import { detect, profile } from './trace.js?v=5';
+import * as C from './core.js?v=6';
+import { detect, profile } from './trace.js?v=6';
 
 const $ = id => document.getElementById(id), body = document.body;
 const KEY = 'vasi-v1', BED = 250; // lato del piatto di stampa, mm
@@ -277,7 +277,7 @@ function paint() {
     }
     g.globalAlpha = 1; g.strokeStyle = colors.accent;
     if (tool === 'move' && !trial?.before) for (const [k, i] of idx.entries()) {
-      g.beginPath(); g.arc(X(cur[i][0]), Y(cur[i][1]), hold?.k === k ? 11 : 7.5, 0, 7);
+      g.beginPath(); g.arc(X(cur[i][0]), Y(cur[i][1]), hold?.k === k ? (hold.join >= 0 ? 15 : 11) : 7.5, 0, 7);
       g.fillStyle = hold?.k === k ? colors.accent : colors.bg; g.fill(); g.lineWidth = 2.5; g.stroke();
     }
   }
@@ -300,7 +300,7 @@ ed.addEventListener('pointerdown', e => {
     let best = e.pointerType === 'mouse' ? 18 : 34, k = -1;
     idx.forEach((i, j) => { const d = Math.hypot(X(cur[i][0]) - p[0], Y(cur[i][1]) - p[1]); if (d < best) { best = d; k = j; } });
     if (k < 0) return;
-    hold = { k, p, off: S.off, snap: snap() };
+    hold = { k, p, off: S.off, snap: snap(), from: cur, touch: e.pointerType !== 'mouse', join: -1 };
   }
   pen = e.pointerId; ed.setPointerCapture(pen); e.preventDefault(); paint();
 });
@@ -314,7 +314,18 @@ ed.addEventListener('pointermove', e => {
       if (Math.hypot(X(l[0]) - q[0], Y(l[1]) - q[1]) > 2) stroke.push(st === 'edit' ? un(Math.abs(q[0] - view.ox) + view.ox, q[1]) : un(...q));
     }
   } else if (hold) {
-    S.off = C.drag(hold.off, idx, hold.k, (p[0] - hold.p[0]) / view.s, (hold.p[1] - p[1]) / view.s);
+    const o = hold.from[idx[hold.k]], last = idx.length - 1;
+    let dr = (p[0] - hold.p[0]) / view.s, dz = (hold.p[1] - p[1]) / view.s, best = Infinity;
+    hold.join = -1;
+    // vicino a un altro punto si aggancia: rilasciando diventano uno solo
+    if (last > 2) idx.forEach((i, j) => {
+      if (j === hold.k || (j + hold.k === last && j * hold.k === 0)) return;
+      const t = hold.from[i], start = Math.hypot(t[0] - o[0], t[1] - o[1]) * view.s, d = Math.hypot(t[0] - o[0] - dr, t[1] - o[1] - dz) * view.s;
+      if (d < Math.min(hold.touch ? 20 : 14, start * .5) && d < best) { best = d; hold.join = j; }
+    });
+    if (hold.join >= 0) { const t = hold.from[idx[hold.join]]; dr = t[0] - o[0]; dz = t[1] - o[1]; }
+    S.off = C.drag(hold.off, idx, hold.k, dr, dz);
+    hint(hold.join >= 0 ? 'Rilascia per unire i due punti.' : undefined);
     refresh(); draw3d();
   }
   paint();
@@ -325,7 +336,15 @@ function release(e) {
   const st = body.dataset.step;
   if (st === 'photo') { if (ph) ph.grab = null; return paint(); }
   if (e.type === 'pointercancel') { if (hold) S = JSON.parse(hold.snap); hold = stroke = null; if (S && st === 'edit') refresh(); return paint(); }
-  if (hold) { if (S.off !== hold.off) { past.push(hold.snap); future = []; } hold = null; refresh(); }
+  if (hold) {
+    const h = hold, m = h.join >= 0 ? C.merge(cur, idx, h.k, h.join) : null; hold = null;
+    if (S.off !== h.off) { past.push(h.snap); future = []; }
+    if (m) {
+      S.base = m.pts; S.off = m.pts.map(() => [0, 0]); S.smooth = 0; if (S.fix) S.fix.src = m.pts;
+      idx = m.idx; S.pts = Math.max(4, idx.length);
+    }
+    hint(); refresh();
+  }
   if (stroke && st === 'draw') {
     const half = C.halfOf(stroke); stroke = null;
     const zs = half.map(p => p[1]), tall = Math.max(...zs) - Math.min(...zs);

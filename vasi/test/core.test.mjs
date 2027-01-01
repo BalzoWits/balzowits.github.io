@@ -172,3 +172,15 @@ test('correzione: niente più supporti, e non tocca ciò che va già bene', () =
   // la spalla è a 90 mm: in basso la linea resta la stessa
   const q = C.repair(FORME.spalla); for (const p of q) if (p[1] < 60) assert(Math.abs(p[0] - (40 + 10 * p[1] / 90)) < .1, p.join());
 });
+
+test('unire due punti: il tratto in mezzo sparisce, il resto non cambia', () => {
+  const p = C.resample([[40, 0], [40, 50], [70, 52], [70, 100], [50, 150]]), h = C.handles(p, 5);
+  assert.equal(h.length, 5);
+  const o = p[h[2]], t = p[h[1]], off = C.drag(p.map(() => [0, 0]), h, 2, t[0] - o[0], t[1] - o[1]);
+  const mosso = p.map((q, i) => [q[0] + off[i][0], q[1] + off[i][1]]), m = C.merge(mosso, h, 2, 1);
+  assert.equal(m.pts.length, 400); assert.equal(m.idx.length, 4); assert.equal(m.idx[3], 399);
+  const q = m.pts[m.idx[1]]; assert(Math.hypot(q[0] - t[0], q[1] - t[1]) < .6, q.join());
+  for (const a of m.pts) if (a[1] < 49) assert(Math.abs(a[0] - 40) < .6, a.join()); // sotto, identico
+  for (let i = 1; i < 400; i++) assert(Math.hypot(m.pts[i][0] - m.pts[i - 1][0], m.pts[i][1] - m.pts[i - 1][1]) < 1);
+  assert(!C.section(m.pts, O).error);
+});

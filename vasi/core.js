@@ -84,7 +84,19 @@ export function handles(pts, n) {
   for (let k = 1; k < idx.length; k++) {
     if (idx[k] - idx[k - 1] > pts.length / 3) idx.splice(k, 0, (idx[k] + idx[k - 1]) >> 1);
   }
-  return idx;
+  // due maniglie quasi sovrapposte non servono
+  return idx.filter((v, k) => !k || k === idx.length - 1 || (v - idx[k - 1] > 6 && idx[idx.length - 1] - v > 6));
+}
+
+// unisce le maniglie k e j: il tratto fra le due sparisce e resta un punto solo, dove sta j
+export function merge(pts, idx, k, j) {
+  const [lo, hi] = k < j ? [k, j] : [j, k], a = idx[lo], b = idx[hi], at = pts[idx[j]];
+  const line = [...pts.slice(0, a), at, ...pts.slice(b + 1)], out = resample(line);
+  if (out.length < 2) return null;
+  // ritrova le altre maniglie sulla linea nuova, alla stessa distanza percorsa
+  const len = [0]; for (let i = 1; i < line.length; i++) len.push(len[i - 1] + dist(line[i], line[i - 1]));
+  const tot = len[len.length - 1], where = [...idx.slice(0, lo), a, ...idx.slice(hi + 1).map(i => i - (b - a))];
+  return { pts: out, idx: [...new Set(where.map(i => Math.round(len[i] / tot * (out.length - 1))))] };
 }
 
 // sposta la maniglia k: si muove solo il tratto fra le maniglie vicine
