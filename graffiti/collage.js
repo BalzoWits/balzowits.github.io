@@ -1,0 +1,75 @@
+// Collage delle murate: foto ritagliate e raddrizzate sul momento, gli originali non cambiano.
+// Un ritaglio è { x0, y0, x1, y1 (millesimi della foto), gradi }; si salva come 'x0,y0,x1,y1,gradi'.
+import { bordi } from './core.js?v=9';
+
+const prese = new Map();
+/** Foto già decodificata. Con CORS, per poterne leggere i pixel; senza, si vede lo stesso ma niente ritaglio automatico. */
+export function foto(url, tieni = true) {
+  if (prese.has(url)) return prese.get(url);
+  const prova = cors => { const i = new Image(); if (cors) i.crossOrigin = 'anonymous'; i.src = url; return i.decode().then(() => i); };
+  const p = prova(true).catch(() => prova(false));
+  if (tieni) { prese.set(url, p); p.catch(() => prese.delete(url)); }
+  return p;
+}
+/** Ritaglio che toglie una cornice a tinta unita; null se non c'è. */
+export function automatico(i) {
+  if (i.auto !== undefined) return i.auto;
+  const k = Math.min(1, 400 / Math.max(i.naturalWidth, i.naturalHeight)), w = Math.round(i.naturalWidth * k), h = Math.round(i.naturalHeight * k);
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(i, 0, 0, w, h);
+  try { i.auto = bordi(x.getImageData(0, 0, w, h).data, w, h); } catch { i.auto = null; }
+  return i.auto;
+}
+export const INTERA = { x0: 0, y0: 0, x1: 1000, y1: 1000, gradi: 0 };
+/** Foto ritagliata su una tela larga o alta al massimo `max` punti. */
+export function ritaglia(i, t, max = 1400, tela = document.createElement('canvas')) {
+  t ||= automatico(i) || INTERA;
+  const W = i.naturalWidth, H = i.naturalHeight, w = W * (t.x1 - t.x0) / 1000, h = H * (t.y1 - t.y0) / 1000, k = Math.min(1, max / Math.max(w, h));
+  tela.width = Math.max(1, Math.round(w * k)); tela.height = Math.max(1, Math.round(h * k));
+  const x = tela.getContext('2d');
+  x.scale(k, k); x.translate(W / 2 - W * t.x0 / 1000, H / 2 - H * t.y0 / 1000); x.rotate(t.gradi * Math.PI / 180); x.drawImage(i, -W / 2, -H / 2);
+  return tela;
+}
+
+const MANIGLIE = [['x0', 'y0', 'angolo in alto a sinistra'], ['', 'y0', 'bordo in alto'], ['x1', 'y0', 'angolo in alto a destra'], ['x1', '', 'bordo destro'], ['x1', 'y1', 'angolo in basso a destra'], ['', 'y1', 'bordo in basso'], ['x0', 'y1', 'angolo in basso a sinistra'], ['x0', '', 'bordo sinistro']];
+/** Finestra di ritaglio. Restituisce il ritaglio scelto, o null se si annulla. */
+export function ritocca(d, i, inizio, titolo) {
+  const auto = automatico(i), t = { ...(inizio || auto || INTERA) }, lim = (v, a, b) => Math.min(b, Math.max(a, Math.round(v)));
+  d.innerHTML = `<div class="capo"><h2 id="riTitolo"></h2><button type="button" data-chiudi aria-label="Chiudi senza ritagliare">✕</button></div>
+    <p>Trascina i bordi: nel collage si vede solo la parte chiara. La foto originale non cambia.</p>
+    <div class="banco"><canvas></canvas><div class="taglio">${MANIGLIE.map(([a, b, n], k) => `<button type="button" data-k="${k}" class="${a} ${b}" aria-label="Sposta ${n}"></button>`).join('')}</div></div>
+    <label>Raddrizza <output></output><input type="range" min="-15" max="15" step="0.5"></label>
+    <div class="azioni">${auto ? '<button type="button" data-auto>Togli la cornice</button>' : ''}<button type="button" data-tutta>Foto intera</button></div>
+    <div class="azioni"><button type="button" data-chiudi2>Annulla</button><button type="button" data-ok class="forte">Usa questo ritaglio</button></div>`;
+  d.querySelector('h2').textContent = titolo;
+  const tela = d.querySelector('canvas'), q = d.querySelector('.taglio'), r = d.querySelector('input');
+  const mostra = () => {
+    Object.assign(q.style, { left: `${t.x0 / 10}%`, top: `${t.y0 / 10}%`, width: `${(t.x1 - t.x0) / 10}%`, height: `${(t.y1 - t.y0) / 10}%` });
+    r.value = t.gradi; d.querySelector('output').textContent = `${t.gradi.toLocaleString('it-IT')}°`;
+  };
+  const gira = () => { ritaglia(i, { ...INTERA, gradi: t.gradi }, 900, tela); mostra(); };
+  const muovi = (k, dx, dy, da) => {
+    if (k === undefined) { const w = da.x1 - da.x0, h = da.y1 - da.y0; t.x0 = lim(da.x0 + dx, 0, 1000 - w); t.y0 = lim(da.y0 + dy, 0, 1000 - h); t.x1 = t.x0 + w; t.y1 = t.y0 + h; }
+    else for (const [c, v] of [[MANIGLIE[k][0], dx], [MANIGLIE[k][1], dy]]) if (c) t[c] = c[1] === '0' ? lim(da[c] + v, 0, t[`${c[0]}1`] - 50) : lim(da[c] + v, t[`${c[0]}0`] + 50, 1000);
+    mostra();
+  };
+  q.onpointerdown = e => {
+    if (e.button) return; e.preventDefault(); q.setPointerCapture(e.pointerId);
+    const k = e.target.dataset.k, da = { ...t }, b = tela.getBoundingClientRect(), { clientX: x, clientY: y } = e;
+    q.onpointermove = v => muovi(k, (v.clientX - x) / b.width * 1000, (v.clientY - y) / b.height * 1000, da);
+    q.onpointerup = q.onpointercancel = () => { q.onpointermove = null; };
+  };
+  q.onkeydown = e => { const v = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, -5], ArrowDown: [0, 5] }[e.key]; if (v && e.target.dataset.k) { e.preventDefault(); muovi(e.target.dataset.k, ...v, { ...t }); } };
+  r.oninput = () => { t.gradi = +r.value; gira(); };
+  const cambia = v => { Object.assign(t, v); gira(); };
+  return new Promise(ok => {
+    let esito = null;
+    d.onclick = e => {
+      const b = e.target.closest('button')?.dataset; if (!b) return;
+      if ('auto' in b) cambia(auto); if ('tutta' in b) cambia(INTERA);
+      if ('ok' in b) { esito = { ...t }; d.close(); } if ('chiudi2' in b) d.close();
+    };
+    d.onclose = () => ok(esito);
+    gira(); d.showModal();
+  });
+}

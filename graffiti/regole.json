@@ -83,6 +83,11 @@
           "il": {
             ".validate": "newData.val() === now || newData.val() === data.val()"
           },
+          "tagli": {
+            "$t": {
+              ".validate": "newData.isString() && $t.matches(/^[A-Za-z0-9]{20}$/) && newData.parent().parent().child('pezzi').val().contains($t) && newData.val().matches(/^[0-9.,-]{1,80}$/)"
+            }
+          },
           "$altro": {
             ".validate": false
           }

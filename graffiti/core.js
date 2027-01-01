@@ -65,6 +65,29 @@ export function filtra(tutti, f) {
   }).filter(Boolean);
 }
 
+/** Ritaglio salvato 'x0,y0,x1,y1,gradi' (millesimi) -> oggetto, o null se non è valido. */
+export function daTesto(s) {
+  const [x0, y0, x1, y1, gradi = 0] = String(s).split(',').map(Number);
+  return [x0, y0, x1, y1, gradi].every(Number.isFinite) && x0 >= 0 && y0 >= 0 && x1 <= 1000 && y1 <= 1000 && x1 - x0 >= 20 && y1 - y0 >= 20 && Math.abs(gradi) <= 45 ? { x0, y0, x1, y1, gradi } : null;
+}
+export const inTesto = t => [t.x0, t.y0, t.x1, t.y1, t.gradi].join();
+/** Cornice a tinta unita attorno a un'immagine (RGBA): ritaglio senza cornice, o null. Si toglie solo se due lati opposti hanno
+    lo stesso colore, così un cielo uniforme non viene scambiato per cornice. */
+export function bordi(d, w, h) {
+  let x0 = 0, y0 = 0, x1 = w, y1 = h;
+  const px = (x, y) => (y * w + x) * 4;
+  const cerca = (n, punto, da, a) => {
+    const base = i => { const v = [0, 0, 0]; for (let j = da; j < a; j++) { const p = punto(i, j); for (let k = 0; k < 3; k++) v[k] += d[p + k] / (a - da); } return v; };
+    const simile = (i, c) => { let no = 0; for (let j = da; j < a; j++) { const p = punto(i, j); if (Math.max(Math.abs(d[p] - c[0]), Math.abs(d[p + 1] - c[1]), Math.abs(d[p + 2] - c[2])) > 16) no++; } return no <= (a - da) * .02; };
+    const c = base(0), f = base(n - 1);
+    if (c.some((v, k) => Math.abs(v - f[k]) > 12)) return [0, n];
+    let p = 0, u = n; while (p < n && simile(p, c)) p++; while (u > p && simile(u - 1, f)) u--;
+    return p && u < n && u - p >= n * .08 ? [p + 1, u - 1] : [0, n]; // un punto in più: il bordo è sfumato
+  };
+  [y0, y1] = cerca(h, (i, j) => px(j, i), x0, x1); [x0, x1] = cerca(w, (i, j) => px(i, j), y0, y1);
+  if (x1 - x0 === w && y1 - y0 === h) return null;
+  return { x0: Math.round(x0 / w * 1000), y0: Math.round(y0 / h * 1000), x1: Math.round(x1 / w * 1000), y1: Math.round(y1 / h * 1000), gradi: 0 };
+}
 /** Murate: pezzi affiancati, in ordine da sinistra. { id: { pezzi: 'id,id', uid, il } } -> [{ id, uid, pezzi: [id] }].
     Un pezzo sta in una murata sola (la prima creata); i pezzi eliminati si saltano, e sotto i due non è più una murata. */
 export function murate(dati, pezzi) {
@@ -72,7 +95,7 @@ export function murate(dati, pezzi) {
   return Object.entries(dati || {}).sort((a, b) => a[1].il - b[1].il).map(([id, m]) => {
     const v = [...new Set(String(m.pezzi).split(','))].filter(p => pezzi[p] && !presi.has(p));
     if (v.length < 2) return null;
-    v.forEach(p => presi.add(p)); return { id, uid: m.uid, il: m.il, pezzi: v };
+    v.forEach(p => presi.add(p)); return { id, uid: m.uid, il: m.il, pezzi: v, tagli: Object.fromEntries(Object.entries(m.tagli || {}).map(([k, t]) => [k, daTesto(t)]).filter(([k, t]) => t && v.includes(k))) };
   }).filter(Boolean);
 }
 

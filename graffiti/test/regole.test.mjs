@@ -55,6 +55,8 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   await no('PUT', `graffiti/murate/${A1}`, mur('anna', Array(21).fill(A1)), a); await ok('PUT', `graffiti/murate/${A1}`, mur('anna', Array(20).fill(A1)), a);
   await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [C3, A1]), a); await ok('GET', 'graffiti/murate');
   await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('DELETE', `graffiti/murate/${A1}`, undefined, c);
+  for (const x of [{ [A1]: 'ciao' }, { [A1]: 5 }, { ['x'.repeat(20)]: '0,0,1000,1000,0' }]) await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: x }), a);
+  await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: { [A1]: '12,0,1000,980,-1.5' } }), a);
   await ok('PUT', `graffiti/murate/${A1}`, mur('anna'), cap); await ok('DELETE', `graffiti/murate/${A1}`, undefined, a); await ok('PUT', `graffiti/murate/${C3}`, mur('capo'), cap);
   // admin
   await no('PUT', 'graffiti/admin/anna', true, a); await ok('GET', 'graffiti/admin/capo', undefined, cap);

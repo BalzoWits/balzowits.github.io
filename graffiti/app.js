@@ -1,7 +1,8 @@
-import * as D from './dati.js?v=8';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=8';
-import { metti as mettiSfondo } from './sfondo.js?v=8';
-import { prepara } from './foto.js?v=8';
+import * as D from './dati.js?v=9';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=9';
+import { metti as mettiSfondo } from './sfondo.js?v=9';
+import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=9';
+import { prepara } from './foto.js?v=9';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -151,7 +152,7 @@ $('bAzzera').onclick = () => { Object.assign(filtro, { testo: '', stato: '', tip
 
 /* ---------- finestre ---------- */
 document.addEventListener('click', e => { const c = e.target.closest('[data-chiudi]'); if (c) c.closest('dialog').close(); });
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d && d.id !== 'dModulo') { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d && !['dModulo', 'dMurata', 'dRitaglio'].includes(d.id)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 /** Domanda con pulsanti: restituisce la chiave scelta o null. */
 function chiedi(html, pulsanti) {
   const d = $('dPiccolo');
@@ -375,11 +376,12 @@ function disegnaInfo() {
   d.querySelectorAll('.linea button').forEach((b, i) => { b.setAttribute('aria-current', i === n); if (i === n) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   const righe = [['Tipo', esc(TIPI[p.tipo] || p.tipo)], ['Crew', crewDi(p.crew).map(c => `<button type="button" class="link" data-crew="${esc(c)}">${esc(c)}</button>`).join(', ')], ['Anno', p.anno], ['Dove', esc(luogo(muro))], ['Foto del', giornoOra(p.scattata)], ['Aggiunto il', giornoOra(p.creato) + (p.firma ? ` da ${esc(p.firma)}` : '')]];
   const mu = murataDi(p.id), bm = d.querySelector('.murata');
-  if (bm.dataset.m !== (mu ? mu.pezzi.join() : '')) {
-    bm.dataset.m = mu ? mu.pezzi.join() : '';
-    bm.innerHTML = mu ? `<h3>Murata di ${mu.pezzi.length} pezzi</h3><div class="fila">${mu.pezzi.map(id => `<button type="button" data-vai="${esc(id)}" aria-label="Vai a ${esc(nome(pezzi[id]))}"><img src="${esc(D.immagine('foto', id))}" alt=""></button>`).join('')}</div><div class="azioni"><button type="button" data-a="intera">Guardala intera</button><span></span></div>` : '';
+  if (bm.dataset.m !== (mu ? JSON.stringify(mu) : '')) {
+    bm.dataset.m = mu ? JSON.stringify(mu) : '';
+    bm.innerHTML = mu ? `<h3>Murata di ${mu.pezzi.length} pezzi</h3><div class="fila">${mu.pezzi.map(id => `<button type="button" data-vai="${esc(id)}" aria-label="Vai a ${esc(nome(pezzi[id]))}">${tela(id)}</button>`).join('')}</div><div class="azioni"><button type="button" data-a="intera">Guardala intera</button><span></span></div>` : '';
+    if (mu) riempi(bm, mu.tagli);
   }
-  if (mu) { bm.querySelector('.azioni span').innerHTML = puoMurata(mu) ? '<button type="button" data-a="murata">Cambia ordine e pezzi</button>' : ''; bm.querySelectorAll('[data-vai]').forEach(b => { b.setAttribute('aria-current', b.dataset.vai === p.id); }); }
+  if (mu) { bm.querySelector('.azioni span').innerHTML = puoMurata(mu) ? '<button type="button" data-a="murata">Modifica la murata</button>' : ''; bm.querySelectorAll('[data-vai]').forEach(b => { b.setAttribute('aria-current', b.dataset.vai === p.id); }); }
   const unibile = !mu && conMurate && affiancabili(p).some(x => io && (io.admin || [p.uid, x.p.uid].includes(io.uid)));
   const info = d.querySelector('.info');
   info.innerHTML = `<h2>${p.tag ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : esc(nome(p))}</h2>
@@ -391,6 +393,9 @@ function disegnaInfo() {
 }
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
 /* ---------- murate: più pezzi affiancati ---------- */
+/** Riempie le tele `data-tela` con le foto ritagliate. */
+const riempi = (dove, tagli) => dove.querySelectorAll('[data-tela]').forEach(c => foto(D.immagine('foto', c.dataset.tela)).then(i => ritaglia(i, tagli[c.dataset.tela], 900, c), () => null));
+const tela = id => `<canvas data-tela="${esc(id)}" width="200" height="150" role="img" aria-label="${esc(nome(pezzi[id]))}"></canvas>`;
 const puoMurata = m => !!io && (io.admin || io.uid === m.uid);
 /** Pezzi che si possono affiancare a `p`: entro 150 metri e non già in un'altra murata. */
 const affiancabili = (p, mia) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
@@ -398,17 +403,18 @@ const affiancabili = (p, mia) => Object.entries(pezzi).filter(([id]) => id !== p
 /** Scelta e ordine dei pezzi. `conId` = pezzo da mettere subito accanto, con tutta la sua murata. */
 function apriMurata(id, conId) {
   const d = $('dMurata'), p = { ...pezzi[id], id }, mia = murataDi(id) || (conId && murataDi(conId)) || null, vic = affiancabili(p, mia);
-  let v = mia ? [...mia.pezzi] : [];
+  let v = mia ? [...mia.pezzi] : []; const tagli = { ...mia?.tagli };
   for (const x of [conId, id]) if (x && !v.includes(x)) v.push(x);
   const disegna = () => {
     const altri = vic.filter(x => !v.includes(x.p.id)), voce = i => `${mini({ ...pezzi[i], id: i })}<b>${esc(nome(pezzi[i]))}</b>`;
     d.innerHTML = `<div class="capo"><h2 id="muTitolo">Murata</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
       <p>I pezzi nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>
-      <div class="fila">${v.map(i => `<img src="${esc(D.immagine('foto', i))}" alt="${esc(nome(pezzi[i]))}">`).join('')}</div>
-      <ol class="ordine">${v.map((i, k) => `<li>${voce(i)}<button type="button" data-su="${k}" aria-label="Sposta a sinistra" ${k ? '' : 'disabled'}>←</button><button type="button" data-giu="${k}" aria-label="Sposta a destra" ${k < v.length - 1 ? '' : 'disabled'}>→</button><button type="button" data-via="${k}">Togli</button></li>`).join('')}</ol>
+      <div class="fila">${v.map(tela).join('')}</div>
+      <ol class="ordine">${v.map((i, k) => `<li class="doppia">${voce(i)}<span><button type="button" data-su="${k}" aria-label="Sposta a sinistra" ${k ? '' : 'disabled'}>←</button><button type="button" data-giu="${k}" aria-label="Sposta a destra" ${k < v.length - 1 ? '' : 'disabled'}>→</button><button type="button" data-rit="${k}">Ritaglia</button><button type="button" data-via="${k}">Togli</button></span></li>`).join('')}</ol>
       ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.slice(0, 20).map(x => `<li>${voce(x.p.id)}<small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}" ${v.length < 20 ? '' : 'disabled'}>Aggiungi</button></li>`).join('')}</ul>` : ''}
       <p class="errore" role="alert" hidden></p>
       <div class="azioni">${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}<button type="button" class="forte" data-salva ${v.length < 2 ? 'disabled' : ''}>Salva la murata</button></div>`;
+    riempi(d, tagli);
   };
   const scrivi = async (fa, detto) => {
     d.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -417,12 +423,17 @@ function apriMurata(id, conId) {
   };
   d.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
-    const { su, giu, via, piu } = b.dataset, scambia = (a, c) => { [v[a], v[c]] = [v[c], v[a]]; };
+    const { su, giu, via, piu, rit } = b.dataset, scambia = (a, c) => { [v[a], v[c]] = [v[c], v[a]]; };
     if ('salva' in b.dataset) {
       const mio = mia?.id || v.find(i => io?.admin || pezzi[i].uid === io?.uid);
-      return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid); }, 'Murata salvata.');
+      return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid, Object.fromEntries(v.filter(i => tagli[i]).map(i => [i, inTesto(tagli[i])]))); }, 'Murata salvata.');
     }
     if ('sciogli' in b.dataset) return scrivi(() => D.sciogliMurata(mia.id), 'Pezzi separati.');
+    if (rit) {
+      const q = v[+rit];
+      return foto(D.immagine('foto', q)).then(i => ritocca($('dRitaglio'), i, tagli[q], `Ritaglia ${nome(pezzi[q])}`)).then(t => { if (t) { tagli[q] = t; const y = d.scrollTop; disegna(); d.scrollTop = y; } d.querySelector(`[data-rit="${rit}"]`)?.focus({ preventScroll: true }); },
+        () => { const x = d.querySelector('.errore'); x.textContent = 'La foto non si carica. Riprova tra poco.'; x.hidden = false; });
+    }
     if (su) scambia(+su, +su - 1); else if (giu) scambia(+giu, +giu + 1); else if (via) v.splice(+via, 1); else if (piu) v.push(piu); else return;
     const y = d.scrollTop; disegna(); d.scrollTop = y;
     // il fuoco resta sul pezzo spostato
@@ -481,12 +492,17 @@ const apriLente = lim => { lente = L.map('zoom', { crs: L.CRS.Simple, zoomContro
 /** Tutta la murata in una striscia: foto alla stessa altezza, una di fianco all'altra. */
 async function vediMurata(m) {
   const d = $('dZoom'), st = $('zStato'); d.dataset.id = m.id; d.showModal(); st.textContent = 'Carico la murata…';
-  const v = (await Promise.all(m.pezzi.map(async id => { const i = new Image(); i.src = D.immagine('foto', id); try { await i.decode(); return i; } catch { return null; } }))).filter(Boolean);
-  if (!d.open || d.dataset.id !== m.id) return;
+  const v = (await Promise.all(m.pezzi.map(async id => { try { return { id, c: ritaglia(await foto(D.immagine('foto', id)), m.tagli[id]) }; } catch { return null; } }))).filter(Boolean);
+  const aperta = () => d.open && d.dataset.id === m.id;
+  if (!aperta()) return;
   if (!v.length) { st.textContent = 'Le foto non si caricano. Riprova tra poco.'; return; }
-  let x = 0; const parti = v.map(i => { const l = 1000 * i.naturalWidth / i.naturalHeight, lim = [[0, x], [1000, x += l]]; return [i.src, lim]; });
-  apriLente([[0, 0], [1000, x]]); for (const [src, lim] of parti) L.imageOverlay(src, lim).addTo(lente);
+  let x = 0; for (const p of v) p.lim = [[0, x], [1000, x += 1000 * p.c.width / p.c.height]];
+  apriLente([[0, 0], [1000, x]]);
+  const metti = async (p, c) => { const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)).catch(() => null); if (!b || !aperta()) return; const u = URL.createObjectURL(b), o = L.imageOverlay(u, p.lim).addTo(lente); o.on('load', () => { p.o?.remove(); p.o = o; }); o.on('remove', () => URL.revokeObjectURL(u)); };
+  await Promise.all(v.map(p => metti(p, p.c)));
   const manca = m.pezzi.length - v.length; st.textContent = manca ? `${manca === 1 ? 'Una foto non si è caricata' : `${manca} foto non si sono caricate`}.` : '';
+  if (v.length > 8) return; // le foto grandi una alla volta, e solo se sono poche: la memoria del telefono non è infinita
+  for (const p of v) { if (!aperta()) return; try { await metti(p, ritaglia(await foto(D.immagine('grande', p.id), false), m.tagli[p.id] || ritaglioDi(await foto(D.immagine('foto', p.id))), 2600)); } catch { /* resta quella ridotta */ } }
 }
 async function ingrandisci(p) {
   $('dZoom').showModal(); $('zStato').textContent = '';

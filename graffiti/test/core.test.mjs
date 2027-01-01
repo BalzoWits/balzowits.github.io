@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew, murate } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew, murate, bordi, daTesto, inTesto } from '../core.js';
 import { readFileSync } from 'node:fs';
 const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
@@ -48,4 +48,13 @@ test('murate', () => {
   assert.deepEqual(murate(null, p), []);
   assert.deepEqual(murate({ x: { pezzi: 'c,a,via,a', uid: 'u', il: 2 }, y: { pezzi: 'b,c', uid: 'v', il: 1 }, z: { pezzi: 'd,via', uid: 'v', il: 3 } }, p).map(m => [m.id, m.pezzi]), [['y', ['b', 'c']]]);
   assert.deepEqual(murate({ x: { pezzi: 'c,a,via', uid: 'u', il: 2 } }, p)[0].pezzi, ['c', 'a']);
+});
+test('ritagli e cornici', () => {
+  const t = { x0: 1, y0: 2, x1: 900, y1: 800, gradi: -1.5 }; assert.deepEqual(daTesto(inTesto(t)), t);
+  for (const x of ['', 'a,b', '5,5,6,6', '-1,0,1000,1000', '0,0,1001,1000']) assert.equal(daTesto(x), null);
+  const fai = f => { const d = new Uint8ClampedArray(100 * 60 * 4); for (let y = 0; y < 60; y++) for (let x = 0; x < 100; x++) d.set([...f(x, y), 255], (y * 100 + x) * 4); return bordi(d, 100, 60); };
+  const muro = (x, y) => [(x * 37 + y * 11) % 200, (x * 13) % 255, y * 4], azz = [126, 184, 184];
+  assert.deepEqual(fai((x, y) => x >= 10 && x < 90 && y >= 15 && y < 45 ? muro(x, y) : azz), { x0: 110, y0: 267, x1: 890, y1: 733, gradi: 0 });
+  assert.equal(fai(muro), null); assert.equal(fai(() => azz), null);
+  assert.equal(fai((x, y) => y < 20 ? [90, 150, 240] : muro(x, y)), null); // cielo solo in alto
 });

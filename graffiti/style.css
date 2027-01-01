@@ -98,3 +98,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}dt{color:va
 .ordine{list-style:none;margin:0;padding:0;display:grid;gap:8px}.ordine li{display:flex;align-items:center;gap:8px}.ordine .im{width:52px;height:52px;flex:none}.ordine b{flex:1;min-width:0;overflow-wrap:anywhere}.ordine button{min-width:44px;padding:0 12px;flex:none}
 .segn .chi{display:flex;align-items:center;gap:10px}.segn .im{width:64px;height:64px;flex:none}.ultimi{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}.ultimi button{padding:0;border:0;min-height:0;background:none}
 .conto{background:var(--err);color:light-dark(#fff,#111);border-radius:5px;padding:1px 7px;margin-left:4px}
+.fila canvas{height:150px;width:auto;min-width:40px;display:block}
+.ordine .doppia{display:grid;grid-template-columns:52px 1fr;gap:4px 10px}.ordine .doppia .im{grid-row:span 2}.ordine .doppia span:not(.im){display:flex;gap:6px}
+#dRitaglio{padding:16px}#dRitaglio[open]{display:grid;gap:14px;align-content:start}
+.banco{position:relative;justify-self:center;margin:10px;clip-path:inset(-14px);background:#0c0d0e;touch-action:none;padding:0}.banco canvas{display:block;max-width:100%;max-height:48dvh}
+.taglio{position:absolute;box-shadow:0 0 0 2000px #000a;outline:2px solid #fff;cursor:move;touch-action:none}
+.taglio button{position:absolute;width:44px;height:44px;min-height:0;padding:0;border:0;background:none;transform:translate(-50%,-50%);left:50%;top:50%;touch-action:none}
+.taglio button::after{content:'';position:absolute;inset:13px;background:#fff;border:3px solid var(--acc);border-radius:3px}
+.taglio .x0{left:0}.taglio .x1{left:100%}.taglio .y0{top:0}.taglio .y1{top:100%}.taglio .x0.y0,.taglio .x1.y1{cursor:nwse-resize}.taglio .x1.y0,.taglio .x0.y1{cursor:nesw-resize}
