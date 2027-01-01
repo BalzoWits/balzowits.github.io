@@ -3,8 +3,8 @@
 //   PUT /<id>      chiunque abbia un'identità Firebase, anche anonima: corpo = mini + foto + grande in fila, pesi nell'intestazione X-Pesi
 //   DELETE /<id>   chi l'ha caricata o un amministratore
 // Si incolla così com'è nell'editor di Cloudflare. Non contiene segreti.
-const PROGETTO = 'DA-COMPILARE';                       // projectId di Firebase
-const DB = 'https://DA-COMPILARE.firebasedatabase.app'; // databaseURL di Firebase
+const PROGETTO = 'graff-map'; // projectId di Firebase
+const DB = 'https://graff-map-default-rtdb.europe-west1.firebasedatabase.app'; // databaseURL di Firebase
 const ORIGINE = 'https://balzowits.github.io';
 const LIMITE = 9.5e9;      // byte in tutto: sotto i 10 GB gratuiti di R2. Per avere più spazio si alza questo numero.
 const AL_GIORNO = 100;     // pezzi al giorno per persona
