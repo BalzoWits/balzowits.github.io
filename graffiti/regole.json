@@ -49,7 +49,6 @@
             ".validate": "newData.isString() && newData.val().length <= 40"
           },
           "buff": {
-            ".write": "auth != null && data.parent().exists()",
             ".validate": "newData.hasChildren(['come', 'il', 'uid'])",
             "come": {
               ".validate": "newData.val() === 'buffato' || newData.val() === 'coperto'"
@@ -82,6 +81,11 @@
           },
           "il": {
             ".validate": "newData.val() === now || newData.val() === data.val()"
+          },
+          "giunte": {
+            "$t": {
+              ".validate": "newData.isString() && $t.matches(/^[A-Za-z0-9]{20}$/) && newData.parent().parent().child('pezzi').val().contains($t) && newData.val().matches(/^[A-Za-z0-9]{20}(,-?[0-9]{1,5}){1,6}$/)"
+            }
           },
           "tagli": {
             "$t": {

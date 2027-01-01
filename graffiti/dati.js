@@ -2,7 +2,7 @@
 // Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
 // L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
-import { firebaseConfig, ARCHIVIO } from './config.js?v=12';
+import { firebaseConfig, ARCHIVIO } from './config.js?v=13';
 const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
@@ -72,8 +72,8 @@ export const leggi = () => chiama('GET', 'pezzi');
 /** null = le regole online non hanno ancora le murate: il resto del sito funziona lo stesso */
 export const leggiMurate = () => chiama('GET', 'murate').then(v => v || {}, () => null);
 /** `id` = murata da cambiare, oppure un proprio pezzo che ne fa parte; `di` = chi l'ha creata, se c'è già */
-export const salvaMurata = (id, ids, di, tagli) => chiama('PUT', `murate/${id}`, { pezzi: ids.join(), uid: di || utente.uid, il: ORA, tagli }, true)
-  .catch(e => { throw e.negato && (ids.length > 20 || Object.keys(tagli).length) ? new Error('Il database non accetta ancora ritagli o più di 20 pezzi: vanno pubblicate le regole nuove.') : e; });
+export const salvaMurata = (id, ids, di, { tagli, giunte }) => chiama('PUT', `murate/${id}`, { pezzi: ids.join(), uid: di || utente.uid, il: ORA, tagli, giunte }, true)
+  .catch(e => { throw e.negato && (ids.length > 20 || Object.keys({ ...tagli, ...giunte }).length) ? new Error('Il database non accetta ancora questa modifica: vanno pubblicate le regole nuove.') : e; });
 export const sciogliMurata = id => chiama('DELETE', `murate/${id}`, undefined, true);
 
 export const immagine = (tipo, id) => `${ARCHIVIO}/${tipo}/${encodeURIComponent(id)}.jpg`;
@@ -94,15 +94,15 @@ export const spazio = () => archivio('GET', 'stato');
 
 /** Prima le foto, poi la scheda: se la scheda non passa si può riprovare con lo stesso id senza ricaricare le foto.
     `copre` = id dei pezzi che non si vedono più. */
-export async function aggiungi(id, scheda, foto, copre = []) { await caricaFoto(id, foto); return aggiungiSchede({ [id]: scheda }, copre); }
+export async function aggiungi(id, scheda, foto, copre, miei) { await caricaFoto(id, foto); return aggiungiSchede({ [id]: scheda }, copre, miei); }
 export async function caricaFoto(id, { mini, foto, grande }) {
   await identita();
   return archivio('PUT', id, new Blob([mini, foto, grande]), { 'X-Pesi': [mini, foto, grande].map(b => b.size).join() });
 }
 /** Più schede in una richiesta sola: le regole chiedono dieci secondi fra una richiesta e l'altra. */
-export const aggiungiSchede = (schede, copre = []) => chiama('PATCH', '', {
+export const aggiungiSchede = (schede, copre = [], mio = () => true) => chiama('PATCH', '', {
   ...Object.fromEntries(Object.entries(schede).map(([id, s]) => [`pezzi/${id}`, { ...s, uid: utente.uid, creato: ORA }])), [`ritmo/${utente.uid}`]: ORA,
-  ...Object.fromEntries(copre.map(c => [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }])),
+  ...Object.fromEntries(copre.map(c => mio(c) ? [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }] : [`segnalazioni/${c}/${utente.uid}`, { testo: 'Non c’è più: coperto da un pezzo nuovo', il: ORA }])),
 }, true);
 /** Foto caricate e mai salvate in una scheda. */
 export const buttaFoto = id => archivio('DELETE', id).catch(() => null);
@@ -128,7 +128,7 @@ export async function indirizzo({ lat, lng }) {
   try { const p = (await prendi(`${PHO}reverse?lat=${lat}&lon=${lng}`)).features?.[0]?.properties || {}; return taglia(p.street || p.name, p.city || p.town || p.village); } catch { return taglia(); }
 }
 let elenco;
-export const luoghi = () => elenco ||= prendi('luoghi.json?v=12').catch(() => { elenco = null; return []; });
+export const luoghi = () => elenco ||= prendi('luoghi.json?v=13').catch(() => { elenco = null; return []; });
 const photon = async (q, { lat, lng }, ferma) => {
   const visti = new Set();
   return (await prendi(`${PHO}api/?limit=6&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&q=${encodeURIComponent(q)}`, ferma)).features.map(({ properties: p, geometry: g }) => {

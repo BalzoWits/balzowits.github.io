@@ -37,13 +37,16 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
 
   // tutti leggono, nessuno vede email o dati privati
   await ok('GET', 'graffiti/pezzi'); await no('GET', 'graffiti'); await no('GET', 'users/anna');
-  // altri: solo il segno di buffato
+  // altri: niente, nemmeno il segno di buffato; possono solo segnalare
   await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { tag: 'Y' }, c); await no('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, c);
   await no('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'carlo' });
-  await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
+  await no('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
+  await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'anna' }, a); await no('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', null, c);
+  await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'coperto', il: ORA, uid: 'capo' }, cap);
   await no('PUT', 'graffiti/pezzi/boh/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
   await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', null, a);
-  await ok('PATCH', 'graffiti', nuovo('pezzo000000000000003', 'carlo', {}, { 'pezzi/pezzo000000000000001/buff': { come: 'coperto', il: ORA, uid: 'carlo' } }), c);
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000003', 'carlo', {}, { 'pezzi/pezzo000000000000001/buff': { come: 'coperto', il: ORA, uid: 'carlo' } }), c);
+  await ok('PATCH', 'graffiti', nuovo('pezzo000000000000003', 'carlo', {}, { 'segnalazioni/pezzo000000000000001/carlo': { testo: 'Non c’è più: coperto da un pezzo nuovo', il: ORA } }), c);
   // proprietario
   await ok('PATCH', 'graffiti/pezzi/pezzo000000000000001', { tag: 'Y', note: null, anno: 1999 }, a);
   await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { uid: 'carlo' }, a); await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { creato: 1 }, a);
@@ -60,7 +63,8 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [C3, A1]), a); await ok('GET', 'graffiti/murate');
   await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('DELETE', `graffiti/murate/${A1}`, undefined, c);
   for (const x of [{ [A1]: 'ciao' }, { [A1]: 5 }, { ['x'.repeat(20)]: '0,0,1000,1000,0' }]) await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: x }), a);
-  await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: { [A1]: '12,0,1000,980,-1.5' } }), a);
+  await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: { [A1]: '12,0,1000,980,-1.5' }, giunte: { [C3]: `${A1},150,-6` } }), a);
+  for (const x of [{ [C3]: '150,-6' }, { [C3]: `${A1},a,1` }, { ['x'.repeat(20)]: `${A1},1,1` }]) await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { giunte: x }), a);
   await ok('PUT', `graffiti/murate/${A1}`, mur('anna'), cap); await ok('DELETE', `graffiti/murate/${A1}`, undefined, a); await ok('PUT', `graffiti/murate/${C3}`, mur('capo'), cap);
   // admin
   await no('PUT', 'graffiti/admin/anna', true, a); await ok('GET', 'graffiti/admin/capo', undefined, cap);

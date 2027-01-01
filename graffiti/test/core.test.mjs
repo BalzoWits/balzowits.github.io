@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew, murate, bordi, daTesto, inTesto } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew, murate, bordi, daTesto, inTesto, disponi, sovrapposizione, giuntaDaTesto, giuntaInTesto } from '../core.js';
 import { readFileSync } from 'node:fs';
 const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
@@ -57,4 +57,15 @@ test('ritagli e cornici', () => {
   assert.deepEqual(fai((x, y) => x >= 10 && x < 90 && y >= 15 && y < 45 ? muro(x, y) : azz), { x0: 110, y0: 267, x1: 890, y1: 733, gradi: 0 });
   assert.equal(fai(muro), null); assert.equal(fai(() => azz), null);
   assert.equal(fai((x, y) => y < 20 ? [90, 150, 240] : muro(x, y)), null); // cielo solo in alto
+});
+test('giunture', () => {
+  const g = { da: 'a', s: 150, dy: -6 }; assert.deepEqual(giuntaDaTesto(giuntaInTesto(g)), g); for (const x of ['', 'a', 'a,x,0', 'a,-5,0', 'a,5,900']) assert.equal(giuntaDaTesto(x), null);
+  assert.deepEqual(disponi([1, 2, 1], [null, { s: 100, dy: 10 }, { s: 200, dy: -5 }]), [{ x: 0, y: 0, l: 1000 }, { x: 900, y: 10, l: 2000 }, { x: 2700, y: 5, l: 1000 }]);
+  // un muro irregolare fotografato in due volte, con 48 punti in comune e la seconda foto più in alto di 4
+  let n = 7; const caso = () => (n = n * 16807 % 2147483647) / 2147483647, W = 60, sassi = Array.from({ length: W * 24 }, () => caso() * 255), muro = (x, y) => sassi[(y >> 3) * W + (x >> 3)];
+  const scatta = (x0, y0, w) => { const d = new Uint8Array(w * 160); for (let y = 0; y < 160; y++) for (let x = 0; x < w; x++) d[y * w + x] = muro(x + x0, y + y0); return { d, w, h: 160 }; };
+  const r = sovrapposizione(scatta(0, 8, 200), scatta(152, 12, 200)); assert.deepEqual([r.s, r.dy], [300, 25]);
+  assert.equal(sovrapposizione(scatta(0, 8, 200), scatta(240, 8, 200)), null);
+  const liscio = { d: new Uint8Array(200 * 160).fill(90), w: 200, h: 160 }; assert.equal(sovrapposizione(liscio, liscio), null);
+  const m = murate({ x: { pezzi: 'a,b', uid: 'u', il: 1, giunte: { b: 'a,150,3', via: 'a,1,1' } } }, { a: {}, b: {} })[0]; assert.deepEqual(m.giunte, { b: { da: 'a', s: 150, dy: 3 } });
 });

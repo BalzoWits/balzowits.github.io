@@ -1,8 +1,8 @@
-import * as D from './dati.js?v=12';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=12';
-import { metti as mettiSfondo } from './sfondo.js?v=12';
-import { foto, ritaglia, ritocca, inFila, cornice, riempi as riempiTele } from './collage.js?v=12';
-import { prepara, anteprima } from './foto.js?v=12';
+import * as D from './dati.js?v=13';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, giuntaInTesto, disponi, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=13';
+import { metti as mettiSfondo } from './sfondo.js?v=13';
+import { foto, ritaglia, ritocca, inFila, cornice, giuntura, sfuma, riaccosta, aggiusta, riempi as riempiTele } from './collage.js?v=13';
+import { prepara, anteprima } from './foto.js?v=13';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -152,7 +152,7 @@ $('bAzzera').onclick = () => { Object.assign(filtro, { testo: '', stato: '', tip
 
 /* ---------- finestre ---------- */
 document.addEventListener('click', e => { const c = e.target.closest('[data-chiudi]'); if (c) c.closest('dialog').close(); });
-for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d && !['dModulo', 'dMurata', 'dRitaglio'].includes(d.id)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d && !['dModulo', 'dMurata', 'dRitaglio', 'dGiunta'].includes(d.id)) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
 /** Domanda con pulsanti: restituisce la chiave scelta o null. */
 function chiedi(html, pulsanti) {
   const d = $('dPiccolo');
@@ -170,6 +170,7 @@ const ERRORI = { 'email-already-in-use': 'Esiste già un account con questa emai
 const errAccesso = e => ERRORI[String(e.code).slice(5)] || (/invalid-credential|wrong-password|user-not-found/.test(e.code) ? 'Email o password sbagliate.' : e.code ? 'Accesso non riuscito. Riprova.' : e.message);
 /** Per l'amministratore: quante segnalazioni aspettano, sul pulsante «I miei». */
 let segn = {};
+const sparito = v => Object.values(v).map(x => x.testo.match(/^Non c’è più: (coperto|buffato)/)?.[1]).find(Boolean);
 async function contaSegn() { segn = io?.admin ? await D.segnalazioni().catch(() => null) || {} : {}; const k = Object.keys(segn).length; $('bIo').innerHTML = `I miei${k ? ` <span class="conto" aria-label="${k === 1 ? '1 pezzo segnalato' : `${k} pezzi segnalati`}">${k}</span>` : ''}`; }
 const accendi = () => D.avviaAccesso(u => { io = u; contaSegn(); if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
 const mieiPezzi = () => io ? Object.values(pezzi).filter(p => p.uid === io.uid).length : 0;
@@ -184,13 +185,14 @@ $('bIo').onclick = async () => {
   if (io.admin) {
     const [, sp] = await Promise.all([contaSegn(), D.spazio().catch(() => null)]), gb = x => (x / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 2 });
     const ultimi = Object.entries(pezzi).sort((a, b) => b[1].creato - a[1].creato).slice(0, 12);
-    rev = `${sp ? `<p>Spazio per le foto: ${gb(sp.byte)} GB usati su ${gb(sp.limite)}.</p>` : ''}<h3>Pezzi segnalati</h3>` + (Object.entries(segn).map(([id, v]) => { const p = pezzi[id] && { ...pezzi[id], id }; return `<div class="segn">${p ? `<div class="chi">${mini(p)}<b>${esc(nome(p))}</b></div>` : '<p><b>Il pezzo è già stato eliminato.</b></p>'}${Object.values(v).map(x => `<p>${esc(x.testo)} <small>${giorno(x.il)}</small></p>`).join('')}<div class="azioni">${p ? `<button type="button" data-vedi="${esc(id)}">Apri</button><button type="button" data-canc="${esc(id)}">Elimina</button>` : ''}<button type="button" data-fatto="${esc(id)}">Va bene così</button></div></div>`; }).join('') || '<p>Nessuno.</p>')
+    rev = `${sp ? `<p>Spazio per le foto: ${gb(sp.byte)} GB usati su ${gb(sp.limite)}.</p>` : ''}<h3>Pezzi segnalati</h3>` + (Object.entries(segn).map(([id, v]) => { const p = pezzi[id] && { ...pezzi[id], id }; return `<div class="segn">${p ? `<div class="chi">${mini(p)}<b>${esc(nome(p))}</b></div>` : '<p><b>Il pezzo è già stato eliminato.</b></p>'}${Object.values(v).map(x => `<p>${esc(x.testo)} <small>${giorno(x.il)}</small></p>`).join('')}<div class="azioni">${p ? `<button type="button" data-vedi="${esc(id)}">Apri</button>${sparito(v) ? `<button type="button" data-sparito="${esc(id)}">Segna che non c’è più</button>` : ''}<button type="button" data-canc="${esc(id)}">Elimina</button>` : ''}<button type="button" data-fatto="${esc(id)}">Va bene così</button></div></div>`; }).join('') || '<p>Nessuno.</p>')
       + `<h3>Ultimi aggiunti</h3><div class="ultimi">${ultimi.map(([id, p]) => `<button type="button" data-vedi="${esc(id)}" aria-label="Apri ${esc(nome(p))}">${mini({ ...p, id })}</button>`).join('')}</div>`;
   }
   const d = $('dPiccolo');
   const r = chiedi(`<h2>I tuoi pezzi</h2><p>${n ? `Hai aggiunto ${quanti}.` : 'Non hai ancora aggiunto pezzi.'}</p><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p>${rev || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi'], ...vedi]);
   d.querySelectorAll('[data-vedi]').forEach(b => { b.onclick = () => { d.close(); apri(pezzi[b.dataset.vedi].muro, b.dataset.vedi); }; });
   d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => { b.closest('.segn').remove(); contaSegn(); }, e => avviso(e.message)); });
+  d.querySelectorAll('[data-sparito]').forEach(b => { b.onclick = async () => { const id = b.dataset.sparito; b.disabled = true; try { await D.segnaBuff(id, sparito(segn[id])); await D.chiudiSegnalazione(id); b.closest('.segn').remove(); await contaSegn(); ricarica(); } catch (e) { b.disabled = false; avviso(e.message); } }; });
   d.querySelectorAll('[data-canc]').forEach(b => { b.onclick = () => { const id = b.dataset.canc, w = tutti.find(x => x.id === pezzi[id].muro); d.close(); apri(w.id, id); AZIONI.elimina({ ...pezzi[id], id }, w).catch(e => avviso2(e.message)); }; });
   const k = await r; if (k === 'esci') D.esci(); if (k === 'miei') mostraMiei(); if (k === 'completa') completa(manca);
 };
@@ -309,10 +311,10 @@ function apriModulo({ punto, muro: m, pezzo, coda }) {
   else f.firma.value = mem.leggi('firma') || '';
   f.crew.value = crewCampo(pezzo?.crew); suggerisciCrew();
   const sotto = !pezzo && w?.pezzi.find(p => !p.buff);
-  $('lCopre').hidden = !sotto; if (sotto) { bozza.sotto = sotto.id; $('tCopre').textContent = `Ha coperto ${nome(sotto)}, che non si vede più`; }
+  $('lCopre').hidden = !sotto; if (sotto) { bozza.sotto = sotto.id; $('tCopre').textContent = `Ha coperto ${nome(sotto)}, che non si vede più${mioPezzo(sotto) ? '' : ' (avvisa l’amministratore)'}`; }
   // accanto a un pezzo che c'è già: dopo il salvataggio si mettono in ordine
   const qui = bozza.punto, acc = !pezzo && conMurate && tutti.flatMap(x => x.pezzi.filter(p => !p.buff)).map(p => ({ p, m: distanza(p, qui) }))
-    .filter(x => x.m <= 60 && (!murataDi(x.p.id) || puoMurata(murataDi(x.p.id)))).sort((a, b) => a.m - b.m)[0];
+    .filter(x => x.m <= 60 && mioPezzo(x.p) && (!murataDi(x.p.id) || puoMurata(murataDi(x.p.id)))).sort((a, b) => a.m - b.m)[0];
   $('lAccanto').hidden = !acc; if (acc) { bozza.accanto = acc.p.id; $('tAccanto').textContent = `È accanto a ${nome(acc.p)}, sulla stessa murata`; }
   $('lotto').hidden = $('lInsieme').hidden = true; $('lTag').hidden = $('lData').hidden = false; $('passi').hidden = !coda;
   $('modFoto').hidden = !pezzo; if (pezzo) { $('modFoto').src = D.immagine('foto', pezzo.id); $('modFoto').alt = `Foto di ${nome(pezzo)}`; } else $('modFoto').removeAttribute('src');
@@ -384,7 +386,7 @@ async function salvaLotto(b, comuni, f) {
   let nota = rotte.length ? `${rotte.length === 1 ? 'Una foto non si è aperta' : `${rotte.length} foto non si sono aperte`}. ` : '';
   if (insieme || acc) {
     const tutte = [...(mia ? mia.pezzi : acc ? [acc] : []), ...(insieme ? ids : ids.slice(0, 1))];
-    if (tutte.length > 1) await D.salvaMurata(mia?.id || ids[0], tutte, mia?.uid, Object.fromEntries(Object.entries(mia?.tagli || {}).map(([k, t]) => [k, inTesto(t)]))).catch(e => { nota += `La murata non si è salvata: uniscile dalla scheda di un pezzo. ${e.message} `; });
+    if (tutte.length > 1) await D.salvaMurata(mia?.id || ids[0], tutte, mia?.uid, inTesti(tutte, mia?.tagli || {}, mia?.giunte || {})).catch(e => { nota += `La murata non si è salvata: uniscile dalla scheda di un pezzo. ${e.message} `; });
   }
   return { ids, nota };
 }
@@ -437,7 +439,7 @@ $('modulo').onsubmit = async e => {
     else {
       const w = m && tutti.find(x => x.id === m), dove = w ? { via: w.via, citta: w.citta } : await D.indirizzo(b.punto);
       id = b.foto.id; m = b.muro ||= nuovoId(); mem.scrivi('firma', t('firma'));
-      await D.aggiungi(id, { ...campi, ...b.punto, muro: m, via: dove.via || null, citta: dove.citta || null, firma: t('firma') || null }, b.foto, f.copre.checked && b.sotto ? [b.sotto] : []);
+      await D.aggiungi(id, { ...campi, ...b.punto, muro: m, via: dove.via || null, citta: dove.citta || null, firma: t('firma') || null }, b.foto, f.copre.checked && b.sotto ? [b.sotto] : [], i => mioPezzo(pezzi[i]));
     }
     bozza = null; $('dModulo').close(); await ricarica(); avviso(b.id ? 'Modifiche salvate.' : 'Pezzo aggiunto alla mappa.');
     if (pezzi[id]) { mappa.setView([pezzi[id].lat, pezzi[id].lng], Math.max(mappa.getZoom(), 17)); apri(pezzi[id].muro, id); if (!b.id && f.accanto.checked && pezzi[b.accanto]) apriMurata(id, b.accanto); }
@@ -471,34 +473,41 @@ function disegnaInfo() {
   if (bm.dataset.m !== (mu ? JSON.stringify(mu) : '')) {
     bm.dataset.m = mu ? JSON.stringify(mu) : '';
     bm.innerHTML = mu ? `<h3>Murata di ${mu.pezzi.length} pezzi</h3><div class="fila">${mu.pezzi.map(id => `<button type="button" data-vai="${esc(id)}" aria-label="Vai a ${esc(nome(pezzi[id]))}">${tela(id)}</button>`).join('')}</div><div class="azioni"><button type="button" data-a="intera">Guardala intera</button><span></span></div>` : '';
-    if (mu) riempi(bm, mu.tagli);
+    if (mu) riempi(bm, mu.tagli, mu.giunte);
   }
   if (mu) { bm.querySelector('.azioni span').innerHTML = puoMurata(mu) ? '<button type="button" data-a="murata">Modifica la murata</button>' : ''; bm.querySelectorAll('[data-vai]').forEach(b => { b.setAttribute('aria-current', b.dataset.vai === p.id); }); }
-  const accanto = !mu && conMurate && murataVicina(p);
-  const unibile = !mu && conMurate && affiancabili(p).some(x => io && (io.admin || [p.uid, x.p.uid].includes(io.uid)));
+  const accanto = !mu && conMurate && mioPezzo(p) && murataVicina(p);
+  const unibile = !mu && conMurate && mioPezzo(p) && affiancabili(p).length > 0;
   const info = d.querySelector('.info');
   info.innerHTML = `<h2>${p.tag ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : esc(nome(p))}</h2>
     ${p.buff ? `<p class="stato no">${COME[p.buff.come] || 'Non c’è più'}, segnato il ${giorno(p.buff.il)}</p>` : ''}
     ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
     <dl>${righe.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button>${accanto ? '<button type="button" data-a="entra">Aggiungi alla murata qui vicino</button>' : ''}${unibile ? '<button type="button" data-a="murata">Unisci in una murata</button>' : ''}</div>
+    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button>${mio ? `<button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button>` : `<button type="button" data-a="sparito">${p.buff ? 'Segnala che c’è ancora' : 'Segnala che non c’è più'}</button>`}${accanto ? '<button type="button" data-a="entra">Aggiungi alla murata qui vicino</button>' : ''}${unibile ? '<button type="button" data-a="murata">Unisci in una murata</button>' : ''}</div>
     <div class="azioni"><a class="bott" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${muro.lat},${muro.lng}">Portami qui</a><button type="button" data-a="condividi">Condividi</button>${mio ? '<button type="button" data-a="modifica">Modifica</button>' : ''}${capo ? '<button type="button" data-a="sposta">Sposta il punto</button>' : ''}${mio ? '<button type="button" data-a="elimina">Elimina</button>' : '<button type="button" data-a="segnala">Segnala</button>'}</div>`;
 }
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
 /* ---------- murate: più pezzi affiancati ---------- */
 /** Riempie le tele `data-tela` con le foto ritagliate. */
-const riempi = (dove, tagli) => riempiTele(dove, id => D.immagine('foto', id), id => tagli[id]);
+/** Ritagli e giunture come si salvano: solo quelli dei pezzi che ci sono, e solo le giunture ancora accanto alla stessa foto. */
+const inTesti = (v, tagli, giunte) => ({
+  tagli: Object.fromEntries(v.filter(i => tagli[i]).map(i => [i, inTesto(tagli[i])])),
+  giunte: Object.fromEntries(v.filter((i, n) => n && aMano(giunte)(i, v[n - 1])).map(i => [i, giuntaInTesto(giunte[i])])),
+});
+const aMano = giunte => (id, prima) => giunte[id]?.da === prima ? giunte[id] : null; // una correzione vale solo accanto alla stessa foto
+const riempi = (dove, tagli, giunte) => riempiTele(dove, id => D.immagine('foto', id), id => tagli[id], aMano(giunte));
 const tela = id => `<canvas data-tela="${esc(id)}" width="200" height="150" role="img" aria-label="${esc(nome(pezzi[id]))}"></canvas>`;
+const mioPezzo = p => !!io && (io.admin || io.uid === p.uid);
 const puoMurata = m => !!io && (io.admin || io.uid === m.uid);
 /** Pezzi che si possono affiancare a `p`: entro 150 metri da lui o dalla sua murata, e non già in un'altra. */
-const affiancabili = (p, mia, da = [p, ...(mia?.pezzi || []).map(i => pezzi[i])]) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
+const affiancabili = (p, mia, da = [p, ...(mia?.pezzi || []).map(i => pezzi[i])]) => Object.entries(pezzi).filter(([id, x]) => id !== p.id && mioPezzo(x) && (!murataDi(id) || murataDi(id) === mia))
   .map(([id, x]) => ({ p: { ...x, id }, m: Math.min(...da.map(y => distanza(x, y))) })).filter(x => x.m <= 150).sort((a, b) => a.m - b.m);
 /** Murata che posso cambiare più vicina a un pezzo sciolto, entro 150 metri: { m, vicino: id }. */
 const murataVicina = p => insiemi.filter(puoMurata).map(m => ({ m, ...m.pezzi.map(id => ({ vicino: id, d: distanza(pezzi[id], p) })).sort((a, b) => a.d - b.d)[0] })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d)[0];
 /** Scelta e ordine dei pezzi. `conId` = pezzo da mettere subito accanto, con tutta la sua murata. */
 function apriMurata(id, conId) {
   const d = $('dMurata'), p = { ...pezzi[id], id }, mia = murataDi(id) || (conId && murataDi(conId)) || null, vic = affiancabili(p, mia);
-  const v = mia ? [...mia.pezzi] : [], tagli = { ...mia?.tagli };
+  const v = mia ? [...mia.pezzi] : [], tagli = { ...mia?.tagli }, giunte = { ...mia?.giunte };
   for (const x of [conId, id]) if (x && !v.includes(x)) v.push(x);
   let sel = id, cambiata = !mia || v.length !== mia.pezzi.length; // sel = pezzo scelto, su cui agiscono i comandi in basso
   const tessera = i => d.querySelector(`.posti [data-id="${i}"]`), sbaglio = t => { const e = d.querySelector('.errore[role]'); e.textContent = t; e.hidden = false; };
@@ -511,10 +520,10 @@ function apriMurata(id, conId) {
       <div class="azioni"><button type="button" data-inverti>Inverti l’ordine</button>${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}</div>
       ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.map(x => `<li>${mini(x.p)}<b>${esc(nome(x.p))}</b><small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}">Aggiungi</button></li>`).join('')}</ul>` : ''}
       <div class="barra"><p class="errore" role="alert" hidden></p><div class="scelto"><b></b><label><span class="nas">Posto da sinistra</span><select data-posto></select></label></div>
-      <div class="azioni"><button type="button" data-su aria-label="Sposta a sinistra">←</button><button type="button" data-giu aria-label="Sposta a destra">→</button><button type="button" data-rit>Ritaglia</button><button type="button" data-via>Togli</button></div>
+      <div class="azioni"><button type="button" data-su aria-label="Sposta a sinistra">←</button><button type="button" data-giu aria-label="Sposta a destra">→</button><button type="button" data-rit>Ritaglia</button><button type="button" data-giunta>Giuntura</button><button type="button" data-via>Togli</button></div>
       <button type="button" class="forte" data-salva ${v.length < 2 ? 'disabled' : ''}>Salva la murata</button></div>`;
     d.querySelector('[data-posto]').innerHTML = v.map((_, j) => `<option value="${j}">${j + 1}° posto</option>`).join('');
-    riempi(d, tagli); ordina(); d.scrollTop = y;
+    riempi(d, tagli, giunte); ordina(); d.scrollTop = y;
   };
   /** Rimette tessere e striscia nell'ordine di `v` senza ridisegnare le foto. */
   const ordina = () => {
@@ -525,6 +534,7 @@ function apriMurata(id, conId) {
       if (posti.children[n] !== t) posti.insertBefore(t, posti.children[n]); if (fila.children[n] !== c) fila.insertBefore(c, fila.children[n]);
       t.querySelector('b').textContent = n + 1; t.setAttribute('aria-pressed', i === sel); t.setAttribute('aria-label', `${nome(pezzi[i])}, posto ${n + 1}`);
     });
+    riaccosta(fila, i => D.immagine('foto', i), i => tagli[i], aMano(giunte)); d.querySelector('[data-giunta]').disabled = v.length < 2;
     d.querySelector('.scelto b').textContent = sel ? nome(pezzi[sel]) : ''; d.querySelector('[data-posto]').value = k;
     d.querySelector('[data-su]').disabled = k <= 0; d.querySelector('[data-giu]').disabled = k < 0 || k >= v.length - 1;
   };
@@ -543,7 +553,7 @@ function apriMurata(id, conId) {
     if (x.id) { sel = x.id; return ordina(); }
     if ('salva' in x) {
       const mio = mia?.id || v.find(i => io?.admin || pezzi[i].uid === io?.uid);
-      return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid, Object.fromEntries(v.filter(i => tagli[i]).map(i => [i, inTesto(tagli[i])]))); }, 'Murata salvata.');
+      return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid, inTesti(v, tagli, giunte)); }, 'Murata salvata.');
     }
     if ('sciogli' in x) return scrivi(() => D.sciogliMurata(mia.id), 'Pezzi separati.');
     if ('inverti' in x) { v.reverse(); cambiata = true; return ordina(); }
@@ -551,7 +561,11 @@ function apriMurata(id, conId) {
     if ('giu' in x) { metti(sel, k + 1); if (b.disabled) d.querySelector('[data-su]').focus(); return; }
     if ('rit' in x) {
       const q = sel;
-      return foto(D.immagine('foto', q)).then(i => ritocca($('dRitaglio'), i, tagli[q], `Ritaglia ${nome(pezzi[q])}`)).then(t => { if (t) { tagli[q] = t; cambiata = true; riempi(d, tagli); } b.focus({ preventScroll: true }); }, () => sbaglio('La foto non si carica. Riprova tra poco.'));
+      return foto(D.immagine('foto', q)).then(i => ritocca($('dRitaglio'), i, tagli[q], `Ritaglia ${nome(pezzi[q])}`)).then(t => { if (t) { tagli[q] = t; delete giunte[q]; delete giunte[v[v.indexOf(q) + 1]]; cambiata = true; riempi(d, tagli, giunte); } b.focus({ preventScroll: true }); }, () => sbaglio('La foto non si carica. Riprova tra poco.'));
+    }
+    if ('giunta' in x) {
+      const voci = v.map(i => ({ url: D.immagine('foto', i), taglio: tagli[i], nome: nome(pezzi[i]) }));
+      return aggiusta($('dGiunta'), voci, Math.max(1, k), n => aMano(giunte)(v[n], v[n - 1]), (n, g) => { cambiata = true; if (g) giunte[v[n]] = { da: v[n - 1], ...g }; else delete giunte[v[n]]; }).then(() => { ordina(); b.focus({ preventScroll: true }); });
     }
     if ('via' in x) { if (!v.length) return; v.splice(k, 1); sel = v[Math.min(k, v.length - 1)]; } else if (x.piu) { v.push(x.piu); sel = x.piu; } else return;
     cambiata = true; disegna();
@@ -601,6 +615,13 @@ const AZIONI = {
     if (!k) return;
     await D.segnaBuff(p.id, p.buff ? null : k); await ricarica(); apri(w.id, p.id);
   },
+  // chi non ha pubblicato il pezzo non lo cambia: avvisa l'amministratore
+  async sparito(p) {
+    const k = p.buff ? await chiedi('<h2>Il pezzo si vede ancora?</h2><p>Lo controlla l’amministratore.</p>', [['', 'Annulla'], ['ancora', 'Sì, segnala', 'forte']])
+      : await chiedi('<h2>Che fine ha fatto?</h2><p>Lo controlla l’amministratore, poi la scheda viene aggiornata.</p>', [['', 'Annulla'], ['coperto', 'Coperto da un altro'], ['buffato', 'Buffato', 'forte']]);
+    if (!k) return;
+    await D.segnala(p.id, k === 'ancora' ? 'C’è ancora' : `Non c’è più: ${k}`); avviso2('Segnalazione inviata. Grazie!');
+  },
   async condividi(p) {
     const url = collegamento(p.id);
     if (navigator.share) return navigator.share({ title: nome(p), url }).catch(() => { /* annullato */ });
@@ -644,7 +665,7 @@ const apriLente = (lim, daInizio) => {
     lente.setMinZoom(-14); lente.fitBounds(lim, { animate: false }); lente.setMinZoom(lente.getZoom());
     // una striscia lunghissima sarebbe alta pochi punti: si parte dall'inizio, a un'altezza che si guarda bene
     const { x, y } = lente.getSize(), alta = y * .55, z = Math.log2(alta / 1000);
-    if (daInizio && 1000 * 2 ** lente.getZoom() < y * .25) { lente.setView([500, x / 2 / 2 ** z], z, { animate: false }); return true; }
+    if (daInizio && 1000 * 2 ** lente.getZoom() < y * .25) { lente.setView([(lim[0][0] + lim[1][0]) / 2, x / 2 / 2 ** z], z, { animate: false }); return true; }
     return false;
   };
   lente.on('resize', adatta); return adatta(); // girando il telefono si riadatta
@@ -659,9 +680,13 @@ async function vediMurata(m) {
   const v = (await Promise.all(m.pezzi.map(async id => { try { const f = await prendi(id, 'foto', tante ? 1000 : 1400); if (aperta() && n > 4) st.textContent = `Carico la murata… ${++fatte} di ${n}`; return { id, f }; } catch { return null; } }))).filter(Boolean);
   if (!aperta()) return;
   if (!v.length) { st.textContent = 'Le foto non si caricano. Riprova tra poco.'; return; }
-  let x = 0; for (const p of v) p.lim = [[0, x], [1000, x += 1000 * p.f.l / p.f.h]];
-  const lunga = apriLente([[0, 0], [1000, x]], true), io = lente;
-  const metti = (p, f) => { const u = URL.createObjectURL(f.b), o = L.imageOverlay(u, p.lim).addTo(io), via = p.o; p.o = o; o.on('load', () => via?.remove()); o.on('remove', () => URL.revokeObjectURL(u)); };
+  if (v.length > 1) st.textContent = 'Unisco le foto…';
+  const url = id => D.immagine('foto', id), mano = aMano(m.giunte), giu = await Promise.all(v.map((p, i) => { const prima = m.pezzi[m.pezzi.indexOf(p.id) - 1]; return i && v[i - 1].id === prima ? mano(p.id, prima) || giuntura(url(prima), m.tagli[prima], url(p.id), m.tagli[p.id]) : null; }));
+  if (!aperta()) return;
+  disponi(v.map(p => p.f.l / p.f.h), giu).forEach((q, i) => { v[i].lim = [[-q.y - 1000, q.x], [-q.y, q.x + q.l]]; v[i].quota = i && giu[i] ? Math.min(.95, giu[i].s / q.l) : 0; v[i].n = i; });
+  const ys = v.flatMap(p => [p.lim[0][0], p.lim[1][0]]), fine = Math.max(...v.map(p => p.lim[1][1]));
+  const lunga = apriLente([[Math.min(...ys), 0], [Math.max(...ys), fine]], true), io = lente;
+  const metti = (p, f) => { const u = URL.createObjectURL(f.b), o = L.imageOverlay(u, p.lim, { zIndex: p.n + 1 }).addTo(io), via = p.o; sfuma(o.getElement(), p.quota); p.o = o; o.on('load', () => via?.remove()); o.on('remove', () => URL.revokeObjectURL(u)); };
   v.forEach(p => metti(p, p.f));
   const manca = n - v.length; st.textContent = manca ? `${manca === 1 ? 'Una foto non si è caricata' : `${manca} foto non si sono caricate`}.` : lunga ? 'Scorri di lato. Allontana per vederla tutta.' : '';
   // foto grandi solo per i pezzi che si stanno guardando da vicino; quando escono dallo schermo torna quella ridotta

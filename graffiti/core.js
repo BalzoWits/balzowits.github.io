@@ -71,6 +71,48 @@ export function daTesto(s) {
   return [x0, y0, x1, y1, gradi].every(Number.isFinite) && x0 >= 0 && y0 >= 0 && x1 <= 1000 && y1 <= 1000 && x1 - x0 >= 20 && y1 - y0 >= 20 && Math.abs(gradi) <= 45 ? { x0, y0, x1, y1, gradi } : null;
 }
 export const inTesto = t => [t.x0, t.y0, t.x1, t.y1, t.gradi].join();
+/** Giuntura corretta a mano 'id della foto a sinistra,s,dy': quanto si sovrappongono e di quanto scende quella di destra,
+    in millesimi dell'altezza. Vale solo finché a sinistra c'è ancora quella foto. */
+export function giuntaDaTesto(t) {
+  const [da, s, dy = 0] = String(t).split(','), g = { da, s: +s, dy: +dy };
+  return Number.isInteger(g.s) && Number.isInteger(g.dy) && g.s >= 0 && g.s <= 20000 && Math.abs(g.dy) <= 500 && s ? g : null;
+}
+export const giuntaInTesto = g => [g.da, g.s, g.dy].join();
+/** Posto di ogni foto nella striscia, con altezza 1000: `larghe` = larghezza / altezza, `giunte[i]` = giuntura con quella prima. */
+export function disponi(larghe, giunte) {
+  let x = 0, y = 0; const v = [];
+  larghe.forEach((l, i) => { const g = i && giunte[i] || { s: 0, dy: 0 }; x -= i ? Math.min(g.s, 950 * l, 950 * larghe[i - 1]) : 0; y += g.dy; v.push({ x, y, l: 1000 * l }); x += 1000 * l; });
+  return v;
+}
+/** Dimezza un'immagine in grigio { d, w, h }. */
+const meta = ({ d, w, h }) => {
+  const W = w >> 1, H = h >> 1, r = new Float32Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const p = 2 * y * w + 2 * x; r[y * W + x] = (d[p] + d[p + 1] + d[p + w] + d[p + w + 1]) / 4; }
+  return { d: r, w: W, h: H };
+};
+/** Somiglianza (-1..1) fra la fine di `a` e l'inizio di `b` sovrapposte di `s` punti, con `b` più in basso di `dy`. */
+function simili(a, b, s, dy) {
+  let n = 0, A = 0, B = 0, AA = 0, BB = 0, AB = 0;
+  for (let y = Math.max(0, dy); y < a.h + Math.min(0, dy); y++) {
+    const p = y * a.w + a.w - s, q = (y - dy) * b.w;
+    for (let x = 0; x < s; x++) { const u = a.d[p + x], v = b.d[q + x]; A += u; B += v; AA += u * u; BB += v * v; AB += u * v; }
+    n += s;
+  }
+  const va = AA - A * A / n, vb = BB - B * B / n;
+  return va > n && vb > n ? (AB - A * B / n) / Math.sqrt(va * vb) : 0; // una zona a tinta unita somiglia a tutto: non conta
+}
+/** Cerca la parte in comune fra due foto vicine, in grigio e alte uguali (multiplo di 4): prima in piccolo, poi sempre più fine.
+    { s, dy } in millesimi dell'altezza, oppure null se non c'è niente in comune. */
+export function sovrapposizione(a, b) {
+  const livelli = [[a, b]]; while (livelli.length < 3) livelli.unshift(livelli[0].map(meta));
+  let [p, q] = livelli[0], m = { v: -1, s: 0, dy: 0 };
+  const prova = (x, y, s, dy) => { const v = simili(x, y, s, dy); if (v > m.v) m = { v, s, dy }; };
+  const h = p.h, su = Math.round(h * .08);
+  for (let s = Math.ceil(h * .05); s <= Math.min(p.w * .95, q.w * .95, h * 1.5); s++) for (let dy = -su; dy <= su; dy++) prova(p, q, s, dy);
+  if (m.v < .6) return null;
+  for (const [x, y] of livelli.slice(1)) { const c = { s: m.s * 2, dy: m.dy * 2 }; m = { v: -1, ...c }; for (let s = Math.max(2, c.s - 2); s <= Math.min(x.w, y.w, c.s + 2); s++) for (let dy = c.dy - 2; dy <= c.dy + 2; dy++) prova(x, y, s, dy); }
+  return m.v < .55 ? null : { s: Math.round(m.s / a.h * 1000), dy: Math.round(m.dy / a.h * 1000), v: m.v };
+}
 /** Cornice a tinta unita attorno a un'immagine (RGBA): ritaglio senza cornice, o null. Si toglie solo se due lati opposti hanno
     lo stesso colore, così un cielo uniforme non viene scambiato per cornice. */
 export function bordi(d, w, h) {
@@ -95,7 +137,8 @@ export function murate(dati, pezzi) {
   return Object.entries(dati || {}).sort((a, b) => a[1].il - b[1].il).map(([id, m]) => {
     const v = [...new Set(String(m.pezzi).split(','))].filter(p => pezzi[p] && !presi.has(p));
     if (v.length < 2) return null;
-    v.forEach(p => presi.add(p)); return { id, uid: m.uid, il: m.il, pezzi: v, tagli: Object.fromEntries(Object.entries(m.tagli || {}).map(([k, t]) => [k, daTesto(t)]).filter(([k, t]) => t && v.includes(k))) };
+    v.forEach(p => presi.add(p)); return { id, uid: m.uid, il: m.il, pezzi: v, tagli: Object.fromEntries(Object.entries(m.tagli || {}).map(([k, t]) => [k, daTesto(t)]).filter(([k, t]) => t && v.includes(k))),
+      giunte: Object.fromEntries(Object.entries(m.giunte || {}).map(([k, t]) => [k, giuntaDaTesto(t)]).filter(([k, t]) => t && v.includes(k))) };
   }).filter(Boolean);
 }
 

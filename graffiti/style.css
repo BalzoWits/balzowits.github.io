@@ -118,3 +118,6 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}dt{color:va
 .scelto{display:flex;align-items:center;gap:12px}.scelto b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.scelto select{min-height:40px}.barra .azioni [data-su],.barra .azioni [data-giu]{flex:0 0 52px;padding:0}
 .nas{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #dMurata .copia b{display:none}
+.fila{overflow-y:hidden}#dGiunta{padding:16px}#dGiunta[open]{display:grid;gap:14px;align-content:start}#dGiunta>*{min-width:0}
+.unione{position:relative;height:min(40dvh,340px);overflow:hidden;background:#0c0d0e;border-radius:6px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}.unione canvas{position:absolute;top:0;max-width:none}
+.frecce button{flex:1;padding:0}.quale{color:var(--soft)}.barra .azioni button{padding:0 6px}.barra .azioni [data-su],.barra .azioni [data-giu]{flex:0 0 44px}
