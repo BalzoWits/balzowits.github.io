@@ -65,6 +65,17 @@ export function filtra(tutti, f) {
   }).filter(Boolean);
 }
 
+/** Murate: pezzi affiancati, in ordine da sinistra. { id: { pezzi: 'id,id', uid, il } } -> [{ id, uid, pezzi: [id] }].
+    Un pezzo sta in una murata sola (la prima creata); i pezzi eliminati si saltano, e sotto i due non è più una murata. */
+export function murate(dati, pezzi) {
+  const presi = new Set();
+  return Object.entries(dati || {}).sort((a, b) => a[1].il - b[1].il).map(([id, m]) => {
+    const v = [...new Set(String(m.pezzi).split(','))].filter(p => pezzi[p] && !presi.has(p));
+    if (v.length < 2) return null;
+    v.forEach(p => presi.add(p)); return { id, uid: m.uid, il: m.il, pezzi: v };
+  }).filter(Boolean);
+}
+
 export const vicini = (tutti, punto, raggio = 30) =>
   tutti.map(w => ({ ...w, dist: distanza(w, punto) })).filter(w => w.dist <= raggio).sort((a, b) => a.dist - b.dist);
 

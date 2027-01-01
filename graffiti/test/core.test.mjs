@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew, murate } from '../core.js';
 import { readFileSync } from 'node:fs';
 const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
@@ -42,4 +42,10 @@ test('più crew', () => {
   const m = muri({ x: { ...d.b, muro: 'x', crew: 'WKS, TKA' }, y: { ...d.b, muro: 'y', crew: 'WKS' }, z: { ...d.b, muro: 'z', crew: 'WKSX' } }), n = crew => filtra(m, { crew }).map(w => w.id).join();
   assert.equal(n('WKS'), 'x,y'); assert.equal(n('tka'), 'x'); assert.deepEqual(tutteLeCrew(m), ['TKA', 'WKS', 'WKSX']);
   assert.deepEqual(trovaFirme(m, 'tk'), [{ nome: 'TKA', cosa: 'Crew', n: 1 }]); assert.equal(trovaFirme(m, 'wks')[0].n, 2);
+});
+test('murate', () => {
+  const p = { a: {}, b: {}, c: {}, d: {} };
+  assert.deepEqual(murate(null, p), []);
+  assert.deepEqual(murate({ x: { pezzi: 'c,a,via,a', uid: 'u', il: 2 }, y: { pezzi: 'b,c', uid: 'v', il: 1 }, z: { pezzi: 'd,via', uid: 'v', il: 3 } }, p).map(m => [m.id, m.pezzi]), [['y', ['b', 'c']]]);
+  assert.deepEqual(murate({ x: { pezzi: 'c,a,via', uid: 'u', il: 2 } }, p)[0].pezzi, ['c', 'a']);
 });

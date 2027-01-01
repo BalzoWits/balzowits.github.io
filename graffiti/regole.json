@@ -69,6 +69,25 @@
           }
         }
       },
+      "murate": {
+        ".read": true,
+        "$m": {
+          ".write": "auth != null && (root.child('graffiti/admin').child(auth.uid).val() === true || (data.exists() ? data.child('uid').val() === auth.uid : root.child('graffiti/pezzi').child($m).child('uid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['pezzi', 'uid', 'il']) && $m.matches(/^[A-Za-z0-9]{20}$/)",
+          "pezzi": {
+            ".validate": "newData.isString() && newData.val().length <= 419 && newData.val().matches(/^[A-Za-z0-9]{20}(,[A-Za-z0-9]{20})+$/)"
+          },
+          "uid": {
+            ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === auth.uid"
+          },
+          "il": {
+            ".validate": "newData.val() === now || newData.val() === data.val()"
+          },
+          "$altro": {
+            ".validate": false
+          }
+        }
+      },
       "ritmo": {
         "$uid": {
           ".write": "auth != null && auth.uid === $uid && newData.exists()",

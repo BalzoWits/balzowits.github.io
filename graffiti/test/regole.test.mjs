@@ -48,6 +48,14 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   await ok('PUT', 'graffiti/segnalazioni/pezzo000000000000001/carlo', { testo: 'targa', il: ORA }, c);
   await no('GET', 'graffiti/segnalazioni', undefined, c); await ok('GET', 'graffiti/segnalazioni', undefined, cap);
   await no('DELETE', 'graffiti/segnalazioni/pezzo000000000000001', undefined, c); await ok('DELETE', 'graffiti/segnalazioni/pezzo000000000000001', undefined, cap);
+  // murate: chi ha un pezzo dentro la crea, poi la cambia solo chi l'ha creata o l'amministratore
+  const A1 = 'pezzo000000000000001', C3 = 'pezzo000000000000003', mur = (uid, v = [A1, C3], altro = {}) => ({ pezzi: v.join(), uid, il: ORA, ...altro });
+  await no('PUT', `graffiti/murate/${A1}`, mur('anna')); await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), a);
+  await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1]), a); await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, 'x']), a); await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { x: 1 }), a);
+  await no('PUT', `graffiti/murate/${A1}`, mur('anna', Array(21).fill(A1)), a); await ok('PUT', `graffiti/murate/${A1}`, mur('anna', Array(20).fill(A1)), a);
+  await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [C3, A1]), a); await ok('GET', 'graffiti/murate');
+  await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('DELETE', `graffiti/murate/${A1}`, undefined, c);
+  await ok('PUT', `graffiti/murate/${A1}`, mur('anna'), cap); await ok('DELETE', `graffiti/murate/${A1}`, undefined, a); await ok('PUT', `graffiti/murate/${C3}`, mur('capo'), cap);
   // admin
   await no('PUT', 'graffiti/admin/anna', true, a); await ok('GET', 'graffiti/admin/capo', undefined, cap);
   await no('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, c); await ok('DELETE', 'graffiti/pezzi/pezzo000000000000003', undefined, cap); await ok('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, a);

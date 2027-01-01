@@ -1,7 +1,7 @@
-import * as D from './dati.js?v=7';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=7';
-import { metti as mettiSfondo } from './sfondo.js?v=7';
-import { prepara } from './foto.js?v=7';
+import * as D from './dati.js?v=8';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=8';
+import { metti as mettiSfondo } from './sfondo.js?v=8';
+import { prepara } from './foto.js?v=8';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -38,9 +38,22 @@ const spillo = w => L.marker([w.lat, w.lng], {
 mappa.on('moveend', () => { mem.scrivi('vista', { c: mappa.getCenter(), z: mappa.getZoom() }); if (posa) aggiornaPosa(); else disegnaGalleria(); });
 
 /* ---------- elenco ---------- */
+let insiemi = [], conMurate = false; // murate: pezzi affiancati, in ordine da sinistra
+const murataDi = id => insiemi.find(m => m.pezzi.includes(id));
+const fili = L.layerGroup(); // linea fra gli spilli della stessa murata, solo da vicino
+const mostraFili = () => { if (mappa.getZoom() >= 17) fili.addTo(mappa); else fili.remove(); };
+mappa.on('zoomend', mostraFili);
+function disegnaFili() {
+  fili.clearLayers(); mostraFili();
+  for (const m of insiemi) {
+    const v = m.pezzi.map(id => visti.find(w => w.id === pezzi[id].muro)).filter(Boolean).map(w => [w.lat, w.lng]);
+    if (new Set(v.map(String)).size > 1) L.polyline(v, { color: '#17181a', weight: 6, opacity: .75, interactive: false }).addTo(fili);
+  }
+}
 async function ricarica() {
   try {
-    pezzi = await D.leggi() || {}; caricati = Date.now(); attivo = true;
+    const [p, m] = await Promise.all([D.leggi(), D.leggiMurate()]);
+    pezzi = p || {}; conMurate = !!m; insiemi = murate(m, pezzi); caricati = Date.now(); attivo = true;
     tutti = muri(pezzi); ridisegna();
   } catch (e) {
     $('conta').textContent = e.negato ? 'La mappa non è ancora attiva.' : e.message;
@@ -49,7 +62,7 @@ async function ricarica() {
 }
 function ridisegna() {
   visti = filtra(tutti, filtro);
-  gruppo.clearLayers(); gruppo.addLayers(visti.map(spillo));
+  gruppo.clearLayers(); gruppo.addLayers(visti.map(spillo)); disegnaFili();
   disegnaGalleria();
   const elenco = k => [...new Set(Object.values(pezzi).map(p => p[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}">`).join('');
   $('elTag').innerHTML = elenco('tag');
@@ -154,21 +167,27 @@ function chiedi(html, pulsanti) {
 const ERRORI = { 'email-already-in-use': 'Esiste già un account con questa email: premi «Entra».', 'weak-password': 'La password deve avere almeno 6 caratteri.', 'invalid-email': 'L’indirizzo email non è scritto bene.', 'missing-email': 'Scrivi la tua email.', 'missing-password': 'Scrivi la password.',
   'popup-blocked': 'Il browser ha bloccato la finestra di Google. Consentila e riprova.', 'too-many-requests': 'Troppi tentativi. Riprova tra qualche minuto.', 'network-request-failed': 'Non c’è connessione. Riprova quando torna la rete.' };
 const errAccesso = e => ERRORI[String(e.code).slice(5)] || (/invalid-credential|wrong-password|user-not-found/.test(e.code) ? 'Email o password sbagliate.' : e.code ? 'Accesso non riuscito. Riprova.' : e.message);
-const accendi = () => D.avviaAccesso(u => { io = u; if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
+/** Per l'amministratore: quante segnalazioni aspettano, sul pulsante «I miei». */
+let segn = {};
+async function contaSegn() { segn = io?.admin ? await D.segnalazioni().catch(() => null) || {} : {}; const k = Object.keys(segn).length; $('bIo').innerHTML = `I miei${k ? ` <span class="conto" aria-label="${k === 1 ? '1 pezzo segnalato' : `${k} pezzi segnalati`}">${k}</span>` : ''}`; }
+const accendi = () => D.avviaAccesso(u => { io = u; contaSegn(); if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
 const mieiPezzi = () => io ? Object.values(pezzi).filter(p => p.uid === io.uid).length : 0;
 const mostraMiei = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', crew: '', miei: io.uid }); $('q').value = ''; ridisegna(); inquadra(); mostraVista('galleria'); };
 $('bIo').onclick = async () => {
   const n = mieiPezzi(), quanti = n === 1 ? '1 pezzo' : `${n} pezzi`, vedi = n ? [['miei', 'Mostra i miei pezzi', 'forte']] : [];
   if (!io || io.anonimo) return apriAccesso(n, quanti);
-  let segn = '';
+  let rev = '';
   if (io.admin) {
-    const s = await D.segnalazioni().catch(() => null) || {}, sp = await D.spazio().catch(() => null), gb = x => (x / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 2 });
-    segn = `${sp ? `<p>Spazio per le foto: ${gb(sp.byte)} GB usati su ${gb(sp.limite)}.</p>` : ''}<h3>Segnalazioni</h3>` + (Object.entries(s).map(([id, v]) => `<div class="segn">${Object.values(v).map(x => `<p>${esc(x.testo)}</p>`).join('')}<div class="azioni">${pezzi[id] ? `<button type="button" data-vedi="${esc(id)}">Vedi il pezzo</button>` : ''}<button type="button" data-fatto="${esc(id)}">Archivia</button></div></div>`).join('') || '<p>Nessuna.</p>');
+    const [, sp] = await Promise.all([contaSegn(), D.spazio().catch(() => null)]), gb = x => (x / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 2 });
+    const ultimi = Object.entries(pezzi).sort((a, b) => b[1].creato - a[1].creato).slice(0, 12);
+    rev = `${sp ? `<p>Spazio per le foto: ${gb(sp.byte)} GB usati su ${gb(sp.limite)}.</p>` : ''}<h3>Pezzi segnalati</h3>` + (Object.entries(segn).map(([id, v]) => { const p = pezzi[id] && { ...pezzi[id], id }; return `<div class="segn">${p ? `<div class="chi">${mini(p)}<b>${esc(nome(p))}</b></div>` : '<p><b>Il pezzo è già stato eliminato.</b></p>'}${Object.values(v).map(x => `<p>${esc(x.testo)} <small>${giorno(x.il)}</small></p>`).join('')}<div class="azioni">${p ? `<button type="button" data-vedi="${esc(id)}">Apri</button><button type="button" data-canc="${esc(id)}">Elimina</button>` : ''}<button type="button" data-fatto="${esc(id)}">Va bene così</button></div></div>`; }).join('') || '<p>Nessuno.</p>')
+      + `<h3>Ultimi aggiunti</h3><div class="ultimi">${ultimi.map(([id, p]) => `<button type="button" data-vedi="${esc(id)}" aria-label="Apri ${esc(nome(p))}">${mini({ ...p, id })}</button>`).join('')}</div>`;
   }
   const d = $('dPiccolo');
-  const r = chiedi(`<h2>I tuoi pezzi</h2><p>${n ? `Hai aggiunto ${quanti}.` : 'Non hai ancora aggiunto pezzi.'}</p><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p>${segn || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi'], ...vedi]);
+  const r = chiedi(`<h2>I tuoi pezzi</h2><p>${n ? `Hai aggiunto ${quanti}.` : 'Non hai ancora aggiunto pezzi.'}</p><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p>${rev || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi'], ...vedi]);
   d.querySelectorAll('[data-vedi]').forEach(b => { b.onclick = () => { d.close(); apri(pezzi[b.dataset.vedi].muro, b.dataset.vedi); }; });
-  d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => b.closest('.segn').remove(), e => avviso(e.message)); });
+  d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => { b.closest('.segn').remove(); contaSegn(); }, e => avviso(e.message)); });
+  d.querySelectorAll('[data-canc]').forEach(b => { b.onclick = () => { const id = b.dataset.canc, w = tutti.find(x => x.id === pezzi[id].muro); d.close(); apri(w.id, id); AZIONI.elimina({ ...pezzi[id], id }, w).catch(e => avviso2(e.message)); }; });
   const k = await r; if (k === 'esci') D.esci(); if (k === 'miei') mostraMiei();
 };
 function apriAccesso(n, quanti) {
@@ -286,8 +305,14 @@ function apriModulo({ punto, muro: m, pezzo }) {
   f.crew.value = crewCampo(pezzo?.crew); suggerisciCrew();
   const sotto = !pezzo && w?.pezzi.find(p => !p.buff);
   $('lCopre').hidden = !sotto; if (sotto) { bozza.sotto = sotto.id; $('tCopre').textContent = `Ha coperto ${nome(sotto)}, che non si vede più`; }
+  // accanto a un pezzo che c'è già: dopo il salvataggio si mettono in ordine
+  const qui = bozza.punto, acc = !pezzo && conMurate && tutti.flatMap(x => x.pezzi.filter(p => !p.buff)).map(p => ({ p, m: distanza(p, qui) }))
+    .filter(x => x.m <= 60 && (!murataDi(x.p.id) || puoMurata(murataDi(x.p.id)))).sort((a, b) => a.m - b.m)[0];
+  $('lAccanto').hidden = !acc; if (acc) { bozza.accanto = acc.p.id; $('tAccanto').textContent = `È accanto a ${nome(acc.p)}, sulla stessa murata`; }
   $('dModulo').showModal();
 }
+// lo stesso pezzo non può essere sia coperto sia di fianco
+for (const [a, b] of [['copre', 'accanto'], ['accanto', 'copre']]) $('modulo')[a].addEventListener('change', e => { if (e.target.checked && bozza?.sotto === bozza?.accanto) $('modulo')[b].checked = false; });
 $('iFoto').onchange = async () => {
   const file = $('iFoto').files[0], b = bozza; if (!file) return;
   $('tFoto').textContent = 'Preparo la foto…'; $('bSalva').disabled = true; $('errModulo').hidden = true;
@@ -322,7 +347,7 @@ $('modulo').onsubmit = async e => {
       await D.aggiungi(id, { ...campi, ...b.punto, muro: m, via: dove.via || null, citta: dove.citta || null, firma: t('firma') || null }, b.foto, f.copre.checked && b.sotto ? [b.sotto] : []);
     }
     bozza = null; $('dModulo').close(); await ricarica(); avviso(b.id ? 'Modifiche salvate.' : 'Pezzo aggiunto alla mappa.');
-    if (pezzi[id]) { mappa.setView([pezzi[id].lat, pezzi[id].lng], Math.max(mappa.getZoom(), 17)); apri(pezzi[id].muro, id); }
+    if (pezzi[id]) { mappa.setView([pezzi[id].lat, pezzi[id].lng], Math.max(mappa.getZoom(), 17)); apri(pezzi[id].muro, id); if (!b.id && f.accanto.checked && pezzi[b.accanto]) apriMurata(id, b.accanto); }
   } catch (x) { errore(x.negato ? 'Non salvato: il database ha rifiutato il pezzo. Se ne hai appena aggiunto un altro, aspetta dieci secondi e riprova.' : `Non salvato. ${x.message}`); }
   finally { s.disabled = false; s.textContent = 'Salva'; }
 };
@@ -336,10 +361,10 @@ function apri(idMuro, idPezzo) {
   const d = $('dMuro'), v = muro.pezzi;
   d.innerHTML = `<div class="testata"><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
     <div class="nastro">${v.map(p => `<button type="button" aria-label="Ingrandisci la foto di ${esc(nome(p))}"><img src="${esc(D.immagine('foto', p.id))}" loading="lazy" alt="Foto di ${esc(nome(p))}"></button>`).join('')}</div>
-    ${v.length > 1 ? `<div class="linea" aria-label="Pezzi su questo muro, dal più recente">${v.map((p, i) => `<button type="button" data-i="${i}">${mini(p)}${annoDi(p)}</button>`).join('')}</div>` : ''}<div class="info"></div>`;
+    ${v.length > 1 ? `<div class="linea" aria-label="Pezzi su questo muro, dal più recente">${v.map((p, i) => `<button type="button" data-i="${i}">${mini(p)}${annoDi(p)}</button>`).join('')}</div>` : ''}<div class="murata"></div><div class="info"></div>`;
   const nastro = d.querySelector('.nastro');
   if (!d.open) d.showModal();
-  nastro.scrollLeft = n * nastro.clientWidth; disegnaInfo();
+  d.scrollTop = 0; nastro.scrollLeft = n * nastro.clientWidth; disegnaInfo();
   let t; nastro.onscroll = () => { clearTimeout(t); t = setTimeout(() => { const i = Math.round(nastro.scrollLeft / nastro.clientWidth); if (i !== n && muro?.pezzi[i]) { n = i; disegnaInfo(); } }, 60); };
   nastro.onclick = () => ingrandisci(muro.pezzi[n]);
   const linea = d.querySelector('.linea'); if (linea) linea.onclick = e => { const b = e.target.closest('button'); if (b) { n = +b.dataset.i; nastro.scrollTo({ left: n * nastro.clientWidth, behavior: 'instant' }); disegnaInfo(); } };
@@ -349,16 +374,65 @@ function disegnaInfo() {
   history.replaceState(null, '', `#p=${p.id}`);
   d.querySelectorAll('.linea button').forEach((b, i) => { b.setAttribute('aria-current', i === n); if (i === n) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
   const righe = [['Tipo', esc(TIPI[p.tipo] || p.tipo)], ['Crew', crewDi(p.crew).map(c => `<button type="button" class="link" data-crew="${esc(c)}">${esc(c)}</button>`).join(', ')], ['Anno', p.anno], ['Dove', esc(luogo(muro))], ['Foto del', giornoOra(p.scattata)], ['Aggiunto il', giornoOra(p.creato) + (p.firma ? ` da ${esc(p.firma)}` : '')]];
+  const mu = murataDi(p.id), bm = d.querySelector('.murata');
+  if (bm.dataset.m !== (mu ? mu.pezzi.join() : '')) {
+    bm.dataset.m = mu ? mu.pezzi.join() : '';
+    bm.innerHTML = mu ? `<h3>Murata di ${mu.pezzi.length} pezzi</h3><div class="fila">${mu.pezzi.map(id => `<button type="button" data-vai="${esc(id)}" aria-label="Vai a ${esc(nome(pezzi[id]))}"><img src="${esc(D.immagine('foto', id))}" alt=""></button>`).join('')}</div><div class="azioni"><button type="button" data-a="intera">Guardala intera</button><span></span></div>` : '';
+  }
+  if (mu) { bm.querySelector('.azioni span').innerHTML = puoMurata(mu) ? '<button type="button" data-a="murata">Cambia ordine e pezzi</button>' : ''; bm.querySelectorAll('[data-vai]').forEach(b => { b.setAttribute('aria-current', b.dataset.vai === p.id); }); }
+  const unibile = !mu && conMurate && affiancabili(p).some(x => io && (io.admin || [p.uid, x.p.uid].includes(io.uid)));
   const info = d.querySelector('.info');
   info.innerHTML = `<h2>${p.tag ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : esc(nome(p))}</h2>
     ${p.buff ? `<p class="stato no">${COME[p.buff.come] || 'Non c’è più'}, segnato il ${giorno(p.buff.il)}</p>` : ''}
     ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
     <dl>${righe.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button></div>
+    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button>${unibile ? '<button type="button" data-a="murata">Unisci in una murata</button>' : ''}</div>
     <div class="azioni"><a class="bott" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${muro.lat},${muro.lng}">Portami qui</a><button type="button" data-a="condividi">Condividi</button>${mio ? '<button type="button" data-a="modifica">Modifica</button>' : ''}${capo ? '<button type="button" data-a="sposta">Sposta il punto</button>' : ''}${mio ? '<button type="button" data-a="elimina">Elimina</button>' : '<button type="button" data-a="segnala">Segnala</button>'}</div>`;
 }
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
+/* ---------- murate: più pezzi affiancati ---------- */
+const puoMurata = m => !!io && (io.admin || io.uid === m.uid);
+/** Pezzi che si possono affiancare a `p`: entro 150 metri e non già in un'altra murata. */
+const affiancabili = (p, mia) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
+  .map(([id, x]) => ({ p: { ...x, id }, m: distanza(x, p) })).filter(x => x.m <= 150).sort((a, b) => a.m - b.m);
+/** Scelta e ordine dei pezzi. `conId` = pezzo da mettere subito accanto, con tutta la sua murata. */
+function apriMurata(id, conId) {
+  const d = $('dMurata'), p = { ...pezzi[id], id }, mia = murataDi(id) || (conId && murataDi(conId)) || null, vic = affiancabili(p, mia);
+  let v = mia ? [...mia.pezzi] : [];
+  for (const x of [conId, id]) if (x && !v.includes(x)) v.push(x);
+  const disegna = () => {
+    const altri = vic.filter(x => !v.includes(x.p.id)), voce = i => `${mini({ ...pezzi[i], id: i })}<b>${esc(nome(pezzi[i]))}</b>`;
+    d.innerHTML = `<div class="capo"><h2 id="muTitolo">Murata</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
+      <p>I pezzi nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>
+      <div class="fila">${v.map(i => `<img src="${esc(D.immagine('foto', i))}" alt="${esc(nome(pezzi[i]))}">`).join('')}</div>
+      <ol class="ordine">${v.map((i, k) => `<li>${voce(i)}<button type="button" data-su="${k}" aria-label="Sposta a sinistra" ${k ? '' : 'disabled'}>←</button><button type="button" data-giu="${k}" aria-label="Sposta a destra" ${k < v.length - 1 ? '' : 'disabled'}>→</button><button type="button" data-via="${k}">Togli</button></li>`).join('')}</ol>
+      ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.slice(0, 20).map(x => `<li>${voce(x.p.id)}<small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}" ${v.length < 20 ? '' : 'disabled'}>Aggiungi</button></li>`).join('')}</ul>` : ''}
+      <p class="errore" role="alert" hidden></p>
+      <div class="azioni">${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}<button type="button" class="forte" data-salva ${v.length < 2 ? 'disabled' : ''}>Salva la murata</button></div>`;
+  };
+  const scrivi = async (fa, detto) => {
+    d.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try { await fa(); await ricarica(); d.close(); apri(pezzi[id].muro, id); avviso(detto); }
+    catch (x) { disegna(); const e = d.querySelector('.errore'); e.textContent = `Non salvato. ${x.message}`; e.hidden = false; }
+  };
+  d.onclick = e => {
+    const b = e.target.closest('button'); if (!b || b.disabled) return;
+    const { su, giu, via, piu } = b.dataset, scambia = (a, c) => { [v[a], v[c]] = [v[c], v[a]]; };
+    if ('salva' in b.dataset) {
+      const mio = mia?.id || v.find(i => io?.admin || pezzi[i].uid === io?.uid);
+      return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid); }, 'Murata salvata.');
+    }
+    if ('sciogli' in b.dataset) return scrivi(() => D.sciogliMurata(mia.id), 'Pezzi separati.');
+    if (su) scambia(+su, +su - 1); else if (giu) scambia(+giu, +giu + 1); else if (via) v.splice(+via, 1); else if (piu) v.push(piu); else return;
+    const y = d.scrollTop; disegna(); d.scrollTop = y;
+    // il fuoco resta sul pezzo spostato
+    if (su || giu) { const k = su ? +su - 1 : +giu + 1, t = d.querySelector(`[data-${su ? 'su' : 'giu'}="${k}"]`); (t.disabled ? d.querySelector(`[data-${su ? 'giu' : 'su'}="${k}"]`) : t).focus({ preventScroll: true }); }
+  };
+  disegna(); d.showModal();
+}
 const AZIONI = {
+  murata(p) { apriMurata(p.id); },
+  intera(p) { return vediMurata(murataDi(p.id)); },
   async altro(p, w) { $('dMuro').close(); apriModulo({ muro: w.id }); },
   async buff(p, w) {
     const k = p.buff ? await chiedi('<h2>Il pezzo si vede ancora?</h2><p>Torna tra quelli che si possono andare a vedere.</p>', [['', 'Annulla'], ['si', 'Sì, c’è ancora', 'forte']])
@@ -381,7 +455,8 @@ const AZIONI = {
   },
   async elimina(p, w) {
     if (!await chiedi(`<h2>Eliminare ${esc(nome(p))}?</h2><p>Foto e scheda vengono cancellate per sempre. Se il pezzo è stato buffato, usa «Non c’è più».</p>`, [['', 'Annulla'], ['si', 'Elimina per sempre', 'forte']])) return;
-    await D.elimina(p.id); await ricarica();
+    await D.elimina(p.id); if (io?.admin) await D.chiudiSegnalazione(p.id).then(contaSegn, () => null);
+    await ricarica();
     if (tutti.some(x => x.id === w.id)) apri(w.id); else $('dMuro').close();
     avviso('Pezzo eliminato.');
   },
@@ -394,6 +469,7 @@ const AZIONI = {
 const avviso2 = t => $('dMuro').open ? chiedi(`<p>${esc(t)}</p>`, [['', 'Chiudi', 'forte']]) : avviso(t);
 $('dMuro').addEventListener('click', async e => {
   const c = e.target.closest('[data-cerca]'), b = e.target.closest('[data-a]');
+  const vai = e.target.closest('[data-vai]'); if (vai) return apri(pezzi[vai.dataset.vai].muro, vai.dataset.vai);
   const cr = e.target.closest('[data-crew]'); if (cr) { $('dMuro').close(); soloCrew(cr.dataset.crew); }
   if (c) { $('dMuro').close(); Object.assign(filtro, { testo: c.dataset.cerca, stato: '', tipo: '', anno: '', crew: '', miei: '' }); $('q').value = c.dataset.cerca; ridisegna(); inquadra(); }
   if (b) { b.disabled = true; try { await AZIONI[b.dataset.a](muro.pezzi[n], muro); } catch (x) { avviso2(x.message); } finally { b.disabled = false; } }
@@ -401,13 +477,24 @@ $('dMuro').addEventListener('click', async e => {
 
 /* ---------- foto a tutto schermo, con lo zoom della mappa ---------- */
 let lente = null;
+const apriLente = lim => { lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -8, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) }); const adatta = () => { lente.setMinZoom(-8); lente.fitBounds(lim, { animate: false }); lente.setMinZoom(lente.getZoom()); }; adatta(); lente.on('resize', adatta); }; // girando il telefono si rivede tutta
+/** Tutta la murata in una striscia: foto alla stessa altezza, una di fianco all'altra. */
+async function vediMurata(m) {
+  const d = $('dZoom'), st = $('zStato'); d.dataset.id = m.id; d.showModal(); st.textContent = 'Carico la murata…';
+  const v = (await Promise.all(m.pezzi.map(async id => { const i = new Image(); i.src = D.immagine('foto', id); try { await i.decode(); return i; } catch { return null; } }))).filter(Boolean);
+  if (!d.open || d.dataset.id !== m.id) return;
+  if (!v.length) { st.textContent = 'Le foto non si caricano. Riprova tra poco.'; return; }
+  let x = 0; const parti = v.map(i => { const l = 1000 * i.naturalWidth / i.naturalHeight, lim = [[0, x], [1000, x += l]]; return [i.src, lim]; });
+  apriLente([[0, 0], [1000, x]]); for (const [src, lim] of parti) L.imageOverlay(src, lim).addTo(lente);
+  const manca = m.pezzi.length - v.length; st.textContent = manca ? `${manca === 1 ? 'Una foto non si è caricata' : `${manca} foto non si sono caricate`}.` : '';
+}
 async function ingrandisci(p) {
   $('dZoom').showModal(); $('zStato').textContent = '';
   const mostra = async (tipo, prima) => {
     const url = D.immagine(tipo, p.id), i = new Image(); i.src = url; await i.decode();
     if (!$('dZoom').open || $('dZoom').dataset.id !== p.id) return;
     const lim = [[0, 0], [1000 * i.naturalHeight / i.naturalWidth, 1000]];
-    if (prima) { lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -5, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) }); lente.fitBounds(lim); lente.setMinZoom(lente.getZoom()); }
+    if (prima) apriLente(lim);
     L.imageOverlay(url, lim).addTo(lente);
   };
   $('dZoom').dataset.id = p.id;
