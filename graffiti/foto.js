@@ -1,4 +1,4 @@
-// Foto: data e posizione dall'EXIF, poi ridotta a JPEG. Il ricalcolo toglie tutti i dati nascosti della foto.
+// Foto: data e posizione dall'EXIF, poi tre JPEG: mini 240 px, foto 1400 px, grande a dimensione piena con compressione leggera. Il ricalcolo toglie tutti i dati nascosti della foto.
 import exifr from './lib/exifr.js';
 
 const carica = file => new Promise((ok, no) => {
@@ -21,17 +21,14 @@ export async function prepara(file) {
     exifr.gps(file).catch(() => null),
   ]);
   const W = img.naturalWidth, H = img.naturalHeight, q = Math.min(W, H);
-  const riduci = (lato, qualita, massimo) => {
-    for (;;) {
-      const k = Math.min(1, lato / Math.max(W, H));
-      const s = disegna(img, Math.round(W * k), Math.round(H * k), 0, 0, W, H).toDataURL('image/jpeg', qualita);
-      if (s.length <= massimo) return s;
-      if (qualita > .75) qualita -= .06; else lato *= .85;
-    }
-  };
-  const foto = riduci(1400, .82, 600000);
-  const grande = Math.max(W, H) > 1400 ? riduci(2560, .9, 2500000) : null;
-  const mini = disegna(img, 240, 240, (W - q) / 2, (H - q) / 2, q, q).toDataURL('image/jpeg', .7);
+  const jpeg = (c, qualita) => new Promise((ok, no) => c.toBlob(b => { c.width = c.height = 0; b ? ok(b) : no(new Error('Non riesco a preparare questa foto: forse è troppo grande.')); }, 'image/jpeg', qualita));
+  const scala = (k, qualita) => jpeg(disegna(img, Math.round(W * k), Math.round(H * k), 0, 0, W, H), qualita);
+  // tutti i pixel, fino a 16 megapixel (il massimo che regge l'iPhone); la qualità scende solo se il file è enorme
+  let grande;
+  for (const qualita of [.85, .78, .7, .55]) { grande = await scala(Math.min(1, Math.sqrt(16e6 / (W * H))), qualita); if (grande.size < 5e6) break; }
+  if (grande.size > 8e6) throw new Error('Questa foto è troppo pesante. Provane una più piccola.');
+  const foto = await scala(Math.min(1, 1400 / Math.max(W, H)), .82);
+  const mini = await jpeg(disegna(img, 240, 240, (W - q) / 2, (H - q) / 2, q, q), .7);
   URL.revokeObjectURL(url);
   const d = exif?.DateTimeOriginal || exif?.CreateDate;
   const data = d instanceof Date && !isNaN(d) && +d <= Date.now() ? +d : null;

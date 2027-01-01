@@ -1,6 +1,6 @@
-import * as D from './dati.js?v=1';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=1';
-import { prepara } from './foto.js?v=1';
+import * as D from './dati.js?v=2';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=2';
+import { prepara } from './foto.js?v=2';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -17,11 +17,7 @@ let pezzi = {}, tutti = [], visti = [], caricati = 0, io = null, attivo = false;
 let tAvviso;
 function avviso(t, ms = 5000) { const a = $('avviso'); a.textContent = t; a.hidden = !t; clearTimeout(tAvviso); if (t && ms) tAvviso = setTimeout(() => { a.hidden = true; }, ms); }
 
-/* ---------- immagini: caricate solo quando si vedono ---------- */
-const occhio = new IntersectionObserver(v => v.forEach(e => { if (e.isIntersecting) { occhio.unobserve(e.target); metti(e.target); } }), { rootMargin: '200px' });
-function metti(img) { D.immagine(img.dataset.t, img.dataset.id).then(u => { img.src = u; }, () => { img.alt = 'Foto non caricata'; }); }
-const mini = p => `<span class="im${p.buff ? ' via' : ''}"><img data-t="mini" data-id="${esc(p.id)}" alt=""></span>`;
-const osserva = el => el.querySelectorAll('img[data-id]:not([src])').forEach(i => occhio.observe(i));
+const mini = p => `<span class="im${p.buff ? ' via' : ''}"><img src="${esc(D.immagine('mini', p.id))}" loading="lazy" alt=""></span>`;
 
 /* ---------- mappa ---------- */
 const vista = mem.leggi('vista');
@@ -36,7 +32,7 @@ const gruppo = L.markerClusterGroup({
 const spillo = w => L.marker([w.lat, w.lng], {
   title: [nome(w.mostra), luogo(w)].filter(Boolean).join(', '), alt: nome(w.mostra),
   icon: L.divIcon({ className: 'spillo', iconSize: [58, 58], iconAnchor: [29, 65], html: mini(w.mostra) + (w.pezzi.length > 1 ? `<span class="n">${w.pezzi.length}</span>` : '') }),
-}).on('add', e => { const i = e.target.getElement()?.querySelector('img:not([src])'); if (i) metti(i); }).on('click', () => apri(w.id, w.mostra.id));
+}).on('click', () => apri(w.id, w.mostra.id));
 mappa.on('moveend', () => { mem.scrivi('vista', { c: mappa.getCenter(), z: mappa.getZoom() }); if (posa) aggiornaPosa(); else disegnaGalleria(); });
 
 /* ---------- elenco ---------- */
@@ -45,7 +41,7 @@ async function ricarica() {
     pezzi = await D.leggi() || {}; caricati = Date.now(); attivo = true;
     tutti = muri(pezzi); ridisegna();
   } catch (e) {
-    $('conta').textContent = e.negato ? 'La mappa non è ancora attiva: nel database mancano le regole di questo sito.' : e.message;
+    $('conta').textContent = e.negato ? 'La mappa non è ancora attiva.' : e.message;
     avviso($('conta').textContent, 0);
   }
 }
@@ -66,7 +62,6 @@ function disegnaGalleria() {
   $('conta').textContent = n ? `${n} ${n === 1 ? 'pezzo' : 'pezzi'} in questa zona${n > 120 ? ', qui gli ultimi 120' : ''}`
     : tot ? `Qui non c’è niente. ${tot === 1 ? 'C’è 1 pezzo' : `Ci sono ${tot} pezzi`} in altre zone.` : cerca ? 'Nessun pezzo corrisponde alla ricerca.' : 'La mappa è vuota. Aggiungi il primo pezzo.';
   $('griglia').innerHTML = v.slice(0, 120).map(x => scheda(...x)).join('') + (!n && tot ? '<button type="button" id="bTutti">Mostrali sulla mappa</button>' : '');
-  osserva($('griglia'));
 }
 const inquadra = () => { if (visti.length) mappa.fitBounds(L.latLngBounds(visti.map(w => [w.lat, w.lng])), { padding: [60, 60], maxZoom: 17 }); };
 $('griglia').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'bTutti') inquadra(); else apri(b.dataset.m, b.dataset.p); });
@@ -112,35 +107,44 @@ function chiedi(html, pulsanti) {
   });
 }
 
-/* ---------- accesso ---------- */
-const errAccesso = e => avviso(/unauthorized-domain/.test(e.code) ? 'Questo indirizzo non è autorizzato per l’accesso Google.' : /^auth\//.test(e.code || '') ? 'Accesso non riuscito. Riprova.' : e.message);
-const accendi = () => D.avviaAccesso(u => { io = u; $('bIo').textContent = u ? 'Account' : 'Accedi'; if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
-async function serveAccesso(perche) {
-  if (io) return true;
-  await accendi();
-  if (io) return true;
-  const k = await chiedi(`<h2>Serve un account Google</h2><p>${esc(perche)} Il tuo nome e la tua email non vengono mostrati a nessuno.</p>`, [['', 'Non ora'], ['si', 'Accedi con Google', 'forte']]);
-  if (!k) return false;
-  try {
-    if (!await D.entra()) return false;
-    for (let i = 0; !io && i < 50; i++) await new Promise(r => setTimeout(r, 60));
-    return !!io;
-  } catch (e) { errAccesso(e); return false; }
-}
+/* ---------- i miei pezzi: l'account è facoltativo ---------- */
+const ERRORI = { 'email-already-in-use': 'Esiste già un account con questa email: premi «Entra».', 'weak-password': 'La password deve avere almeno 6 caratteri.', 'invalid-email': 'L’indirizzo email non è scritto bene.', 'missing-email': 'Scrivi la tua email.', 'missing-password': 'Scrivi la password.',
+  'popup-blocked': 'Il browser ha bloccato la finestra di Google. Consentila e riprova.', 'too-many-requests': 'Troppi tentativi. Riprova tra qualche minuto.', 'network-request-failed': 'Non c’è connessione. Riprova quando torna la rete.' };
+const errAccesso = e => ERRORI[String(e.code).slice(5)] || (/invalid-credential|wrong-password|user-not-found/.test(e.code) ? 'Email o password sbagliate.' : e.code ? 'Accesso non riuscito. Riprova.' : e.message);
+const accendi = () => D.avviaAccesso(u => { io = u; if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
+const mieiPezzi = () => io ? Object.values(pezzi).filter(p => p.uid === io.uid).length : 0;
+const mostraMiei = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', miei: io.uid }); $('q').value = ''; ridisegna(); inquadra(); mostraVista('galleria'); };
 $('bIo').onclick = async () => {
-  if (!io) return void serveAccesso('Serve per aggiungere i pezzi e segnare quelli che non ci sono più. Per guardare la mappa non occorre.');
-  const miei = Object.values(pezzi).filter(p => p.uid === io.uid).length;
+  const n = mieiPezzi(), quanti = n === 1 ? '1 pezzo' : `${n} pezzi`, vedi = n ? [['miei', 'Mostra i miei pezzi', 'forte']] : [];
+  if (!io || io.anonimo) return apriAccesso(n, quanti);
   let segn = '';
   if (io.admin) {
-    const s = await D.segnalazioni().catch(() => null) || {};
-    segn = `<h3>Segnalazioni</h3>` + (Object.entries(s).map(([id, v]) => `<div class="segn">${Object.values(v).map(x => `<p>${esc(x.testo)}</p>`).join('')}<div class="azioni">${pezzi[id] ? `<button type="button" data-vedi="${esc(id)}">Vedi il pezzo</button>` : ''}<button type="button" data-fatto="${esc(id)}">Archivia</button></div></div>`).join('') || '<p>Nessuna.</p>');
+    const s = await D.segnalazioni().catch(() => null) || {}, sp = await D.spazio().catch(() => null), gb = x => (x / 1e9).toLocaleString('it-IT', { maximumFractionDigits: 2 });
+    segn = `${sp ? `<p>Spazio per le foto: ${gb(sp.byte)} GB usati su ${gb(sp.limite)}.</p>` : ''}<h3>Segnalazioni</h3>` + (Object.entries(s).map(([id, v]) => `<div class="segn">${Object.values(v).map(x => `<p>${esc(x.testo)}</p>`).join('')}<div class="azioni">${pezzi[id] ? `<button type="button" data-vedi="${esc(id)}">Vedi il pezzo</button>` : ''}<button type="button" data-fatto="${esc(id)}">Archivia</button></div></div>`).join('') || '<p>Nessuna.</p>');
   }
   const d = $('dPiccolo');
-  const r = chiedi(`<h2>Il tuo account</h2><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p><p>${miei === 1 ? 'Hai aggiunto 1 pezzo.' : `Hai aggiunto ${miei} pezzi.`}</p>${segn || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi', 'forte']]);
+  const r = chiedi(`<h2>I tuoi pezzi</h2><p>${n ? `Hai aggiunto ${quanti}.` : 'Non hai ancora aggiunto pezzi.'}</p><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p>${segn || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi'], ...vedi]);
   d.querySelectorAll('[data-vedi]').forEach(b => { b.onclick = () => { d.close(); apri(pezzi[b.dataset.vedi].muro, b.dataset.vedi); }; });
   d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => b.closest('.segn').remove(), e => avviso(e.message)); });
-  if (await r === 'esci') D.esci();
+  const k = await r; if (k === 'esci') D.esci(); if (k === 'miei') mostraMiei();
 };
+function apriAccesso(n, quanti) {
+  const f = $('accesso'), err = $('errAccesso');
+  $('accTesto').textContent = n ? `Da questo dispositivo hai aggiunto ${quanti}. Con un account li ritrovi anche altrove e non li perdi se cancelli i dati del browser.` : 'Per aggiungere pezzi non serve un account. Ti serve solo se vuoi ritrovare i tuoi anche su un altro dispositivo.';
+  $('bMiei').hidden = !n; err.hidden = true; f.password.value = ''; $('dAccesso').showModal();
+  const prova = async fa => {
+    err.hidden = true; f.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    try {
+      const r = await fa(); if (!r) return;
+      $('dAccesso').close(); avviso(r === 'altro' && n ? `Sei nel tuo account. I pezzi aggiunti prima senza account (${n}) restano sulla mappa, ma non tra i tuoi.` : 'Account collegato.', 8000);
+    } catch (e) { err.textContent = errAccesso(e); err.hidden = false; } finally { f.querySelectorAll('button').forEach(b => { b.disabled = false; }); }
+  };
+  $('bGoogle').onclick = () => prova(D.entraGoogle);
+  f.onsubmit = e => { e.preventDefault(); prova(() => D.entraMail(f.email.value.trim(), f.password.value, false)); };
+  $('bCrea').onclick = () => prova(() => D.entraMail(f.email.value.trim(), f.password.value, true));
+  $('bScorda').onclick = () => prova(async () => { await D.nuovaPassword(f.email.value.trim()); throw new Error('Se l’account esiste, ti arriva un’email per scegliere una nuova password.'); });
+  $('bMiei').onclick = () => { $('dAccesso').close(); mostraMiei(); };
+}
 
 /* ---------- posizione ---------- */
 let gps = null, segnoGps = null, guardia = null;
@@ -187,7 +191,7 @@ function aggiornaPosa() {
   if (k !== posa.k) {
     posa.k = k;
     $('posaVicini').innerHTML = v.map(w => `<button type="button" class="vic" data-m="${esc(w.id)}" aria-pressed="false">${mini(w.pezzi[0])}<span>È sullo stesso muro di ${esc(nome(w.pezzi[0]))}, a ${metri(w.dist)}</span></button>`).join('');
-    osserva($('posaVicini')); requestAnimationFrame(() => posa && misura());
+    requestAnimationFrame(() => posa && misura());
   }
   $('posaVicini').querySelectorAll('.vic').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === posa.muro));
 }
@@ -206,7 +210,6 @@ let bozza = null; // { id?, punto, muro, foto }
 const perCampo = t => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
 $('bNuovo').onclick = async () => {
   if (!attivo) return avviso('La mappa non è ancora attiva.');
-  if (!await serveAccesso('Serve per aggiungere un pezzo.')) return;
   scegliPunto({ titolo: 'Dov’è il muro?', vicino: true, fine: r => apriModulo(r) });
 };
 function apriModulo({ punto, muro: m, pezzo }) {
@@ -226,7 +229,7 @@ $('iFoto').onchange = async () => {
   $('tFoto').textContent = 'Preparo la foto…'; $('bSalva').disabled = true; $('errModulo').hidden = true;
   try {
     const r = await prepara(file); if (b !== bozza) return;
-    b.foto = r; $('antep').src = r.foto; $('antep').hidden = false; $('antep').alt = 'Anteprima della foto'; $('tFoto').textContent = 'Cambia foto';
+    b.foto = { ...r, id: nuovoId() }; URL.revokeObjectURL($('antep').src); $('antep').src = URL.createObjectURL(r.foto); $('antep').hidden = false; $('antep').alt = 'Anteprima della foto'; $('tFoto').textContent = 'Cambia foto';
     $('modulo').scattata.value = perCampo(r.data || Date.now());
     const d = r.punto && !b.muro ? distanza(r.punto, b.punto) : 0, a = $('altrove'); a.hidden = d < 60;
     if (d >= 60) {
@@ -250,7 +253,7 @@ $('modulo').onsubmit = async e => {
     if (id) await D.modifica(id, campi);
     else {
       const w = m && tutti.find(x => x.id === m), dove = w ? { via: w.via, citta: w.citta } : await D.indirizzo(b.punto);
-      id = nuovoId(); m ||= nuovoId(); mem.scrivi('firma', t('firma'));
+      id = b.foto.id; m = b.muro ||= nuovoId(); mem.scrivi('firma', t('firma'));
       await D.aggiungi(id, { ...campi, ...b.punto, muro: m, via: dove.via || null, citta: dove.citta || null, firma: t('firma') || null }, b.foto, f.copre.checked && b.sotto ? [b.sotto] : []);
     }
     bozza = null; $('dModulo').close(); await ricarica(); avviso(b.id ? 'Modifiche salvate.' : 'Pezzo aggiunto alla mappa.');
@@ -267,11 +270,11 @@ function apri(idMuro, idPezzo) {
   n = Math.max(0, muro.pezzi.findIndex(p => p.id === idPezzo));
   const d = $('dMuro'), v = muro.pezzi;
   d.innerHTML = `<div class="testata"><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
-    <div class="nastro">${v.map(p => `<button type="button" aria-label="Ingrandisci la foto di ${esc(nome(p))}"><img data-t="foto" data-id="${esc(p.id)}" alt="Foto di ${esc(nome(p))}"></button>`).join('')}</div>
+    <div class="nastro">${v.map(p => `<button type="button" aria-label="Ingrandisci la foto di ${esc(nome(p))}"><img src="${esc(D.immagine('foto', p.id))}" loading="lazy" alt="Foto di ${esc(nome(p))}"></button>`).join('')}</div>
     ${v.length > 1 ? `<div class="linea" aria-label="Pezzi su questo muro, dal più recente">${v.map((p, i) => `<button type="button" data-i="${i}">${mini(p)}${annoDi(p)}</button>`).join('')}</div>` : ''}<div class="info"></div>`;
   const nastro = d.querySelector('.nastro');
   if (!d.open) d.showModal();
-  nastro.scrollLeft = n * nastro.clientWidth; osserva(d); disegnaInfo();
+  nastro.scrollLeft = n * nastro.clientWidth; disegnaInfo();
   let t; nastro.onscroll = () => { clearTimeout(t); t = setTimeout(() => { const i = Math.round(nastro.scrollLeft / nastro.clientWidth); if (i !== n && muro?.pezzi[i]) { n = i; disegnaInfo(); } }, 60); };
   nastro.onclick = () => ingrandisci(muro.pezzi[n]);
   const linea = d.querySelector('.linea'); if (linea) linea.onclick = e => { const b = e.target.closest('button'); if (b) { n = +b.dataset.i; nastro.scrollTo({ left: n * nastro.clientWidth, behavior: 'instant' }); disegnaInfo(); } };
@@ -291,9 +294,8 @@ function disegnaInfo() {
 }
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
 const AZIONI = {
-  async altro(p, w) { if (!await serveAccesso('Serve per aggiungere un pezzo.')) return; $('dMuro').close(); apriModulo({ muro: w.id }); },
+  async altro(p, w) { $('dMuro').close(); apriModulo({ muro: w.id }); },
   async buff(p, w) {
-    if (!await serveAccesso('Serve per segnare che un pezzo non c’è più.')) return;
     const k = p.buff ? await chiedi('<h2>Il pezzo si vede ancora?</h2><p>Torna tra quelli che si possono andare a vedere.</p>', [['', 'Annulla'], ['si', 'Sì, c’è ancora', 'forte']])
       : await chiedi('<h2>Che fine ha fatto?</h2><p>Il pezzo resta sulla mappa, segnato come non più visibile.</p>', [['', 'Annulla'], ['coperto', 'Coperto da un altro'], ['buffato', 'Buffato', 'forte']]);
     if (!k) return;
@@ -319,7 +321,6 @@ const AZIONI = {
     avviso('Pezzo eliminato.');
   },
   async segnala(p) {
-    if (!await serveAccesso('Serve per mandare una segnalazione.')) return;
     const r = await chiedi('<h2>Segnala un problema</h2><label>Cosa non va?<textarea rows="3" maxlength="500" placeholder="Per esempio: si vede un volto o una targa, la tag è sbagliata"></textarea></label>', [['', 'Annulla'], ['si', 'Invia', 'forte']]);
     if (r?.t?.trim()) { await D.segnala(p.id, r.t.trim()); avviso2('Segnalazione inviata.'); }
   },
@@ -337,14 +338,14 @@ let lente = null;
 async function ingrandisci(p) {
   $('dZoom').showModal(); $('zStato').textContent = '';
   const mostra = async (tipo, prima) => {
-    const url = await D.immagine(tipo, p.id), i = new Image(); i.src = url; await i.decode();
+    const url = D.immagine(tipo, p.id), i = new Image(); i.src = url; await i.decode();
     if (!$('dZoom').open || $('dZoom').dataset.id !== p.id) return;
     const lim = [[0, 0], [1000 * i.naturalHeight / i.naturalWidth, 1000]];
     if (prima) { lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -5, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) }); lente.fitBounds(lim); lente.setMinZoom(lente.getZoom()); }
     L.imageOverlay(url, lim).addTo(lente);
   };
   $('dZoom').dataset.id = p.id;
-  try { await mostra('foto', true); if (p.grande && lente) { $('zStato').textContent = 'Carico la foto grande…'; await mostra('grande'); } $('zStato').textContent = ''; }
+  try { await mostra('foto', true); if (lente) { $('zStato').textContent = 'Carico la foto grande…'; await mostra('grande'); } $('zStato').textContent = ''; }
   catch { $('zStato').textContent = lente ? 'La foto grande non si carica: questa è quella ridotta.' : 'La foto non si carica. Riprova tra poco.'; }
 }
 $('dZoom').addEventListener('close', () => { lente?.remove(); lente = null; $('dZoom').dataset.id = ''; });

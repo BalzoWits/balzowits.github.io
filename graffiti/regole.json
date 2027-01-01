@@ -1,62 +1,72 @@
 {
   "rules": {
-    "users": {
-      "$uid": {
-        ".read": "auth != null && auth.uid === $uid",
-        ".write": "auth != null && auth.uid === $uid"
-      }
-    },
     "graffiti": {
       "pezzi": {
         ".read": true,
         "$p": {
-          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && (data.exists() ? (data.child('uid').val() === auth.uid || root.child('graffiti/admin').child(auth.uid).val() === true) : (newData.child('uid').val() === auth.uid && newData.parent().parent().child('ritmo').child(auth.uid).val() === now && (!root.child('graffiti/ritmo').child(auth.uid).exists() || root.child('graffiti/ritmo').child(auth.uid).val() < now - 10000)))",
-          ".validate": "newData.hasChildren(['uid', 'muro', 'lat', 'lng', 'tipo', 'creato', 'scattata']) && newData.parent().parent().child('foto').child($p).exists() && newData.parent().parent().child('mini').child($p).exists()",
-          "uid": { ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === auth.uid" },
-          "muro": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9]{8,40}$/)" },
-          "lat": { ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90" },
-          "lng": { ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180" },
-          "creato": { ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === now" },
-          "scattata": { ".validate": "newData.isNumber() && newData.val() <= now + 86400000" },
-          "tipo": { ".validate": "newData.isString() && newData.val().matches(/^[a-z]{2,12}$/)" },
-          "tag": { ".validate": "newData.isString() && newData.val().length <= 60" },
-          "crew": { ".validate": "newData.isString() && newData.val().length <= 60" },
-          "anno": { ".validate": "newData.isNumber() && newData.val() >= 1960 && newData.val() <= 2100" },
-          "note": { ".validate": "newData.isString() && newData.val().length <= 1000" },
-          "via": { ".validate": "newData.isString() && newData.val().length <= 120" },
-          "citta": { ".validate": "newData.isString() && newData.val().length <= 80" },
-          "grande": { ".validate": "newData.val() === true && newData.parent().parent().parent().child('grande').child($p).exists()" },
-          "firma": { ".validate": "newData.isString() && newData.val().length <= 40" },
-          "buff": {
-            ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && data.parent().exists()",
-            ".validate": "newData.hasChildren(['come', 'il', 'uid'])",
-            "come": { ".validate": "newData.val() === 'buffato' || newData.val() === 'coperto'" },
-            "il": { ".validate": "newData.val() === now || newData.val() === data.val()" },
-            "uid": { ".validate": "newData.val() === auth.uid || newData.val() === data.val()" },
-            "$altro": { ".validate": false }
+          ".write": "auth != null && (data.exists() ? (data.child('uid').val() === auth.uid || root.child('graffiti/admin').child(auth.uid).val() === true) : (newData.child('uid').val() === auth.uid && newData.parent().parent().child('ritmo').child(auth.uid).val() === now && (!root.child('graffiti/ritmo').child(auth.uid).exists() || root.child('graffiti/ritmo').child(auth.uid).val() < now - 10000)))",
+          ".validate": "newData.hasChildren(['uid', 'muro', 'lat', 'lng', 'tipo', 'creato', 'scattata']) && $p.matches(/^[A-Za-z0-9]{20}$/)",
+          "uid": {
+            ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === auth.uid"
           },
-          "$altro": { ".validate": false }
-        }
-      },
-      "mini": {
-        "$p": {
-          ".read": true,
-          ".write": "auth != null && (newData.exists() ? (!data.exists() && !root.child('graffiti/pezzi').child($p).exists() && newData.parent().parent().child('pezzi').child($p).child('uid').val() === auth.uid) : (root.child('graffiti/pezzi').child($p).child('uid').val() === auth.uid || root.child('graffiti/admin').child(auth.uid).val() === true))",
-          ".validate": "newData.isString() && newData.val().beginsWith('data:image/jpeg;base64,') && newData.val().length <= 60000"
-        }
-      },
-      "foto": {
-        "$p": {
-          ".read": true,
-          ".write": "auth != null && (newData.exists() ? (!data.exists() && !root.child('graffiti/pezzi').child($p).exists() && newData.parent().parent().child('pezzi').child($p).child('uid').val() === auth.uid) : (root.child('graffiti/pezzi').child($p).child('uid').val() === auth.uid || root.child('graffiti/admin').child(auth.uid).val() === true))",
-          ".validate": "newData.isString() && newData.val().beginsWith('data:image/jpeg;base64,') && newData.val().length <= 700000"
-        }
-      },
-      "grande": {
-        "$p": {
-          ".read": true,
-          ".write": "auth != null && (newData.exists() ? (!data.exists() && !root.child('graffiti/pezzi').child($p).exists() && newData.parent().parent().child('pezzi').child($p).child('uid').val() === auth.uid) : (root.child('graffiti/pezzi').child($p).child('uid').val() === auth.uid || root.child('graffiti/admin').child(auth.uid).val() === true))",
-          ".validate": "newData.isString() && newData.val().beginsWith('data:image/jpeg;base64,') && newData.val().length <= 2600000"
+          "muro": {
+            ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9]{8,40}$/)"
+          },
+          "lat": {
+            ".validate": "newData.isNumber() && newData.val() >= -90 && newData.val() <= 90"
+          },
+          "lng": {
+            ".validate": "newData.isNumber() && newData.val() >= -180 && newData.val() <= 180"
+          },
+          "creato": {
+            ".validate": "data.exists() ? newData.val() === data.val() : newData.val() === now"
+          },
+          "scattata": {
+            ".validate": "newData.isNumber() && newData.val() <= now + 86400000"
+          },
+          "tipo": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-z]{2,12}$/)"
+          },
+          "tag": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "crew": {
+            ".validate": "newData.isString() && newData.val().length <= 60"
+          },
+          "anno": {
+            ".validate": "newData.isNumber() && newData.val() >= 1960 && newData.val() <= 2100"
+          },
+          "note": {
+            ".validate": "newData.isString() && newData.val().length <= 1000"
+          },
+          "via": {
+            ".validate": "newData.isString() && newData.val().length <= 120"
+          },
+          "citta": {
+            ".validate": "newData.isString() && newData.val().length <= 80"
+          },
+          "firma": {
+            ".validate": "newData.isString() && newData.val().length <= 40"
+          },
+          "buff": {
+            ".write": "auth != null && data.parent().exists()",
+            ".validate": "newData.hasChildren(['come', 'il', 'uid'])",
+            "come": {
+              ".validate": "newData.val() === 'buffato' || newData.val() === 'coperto'"
+            },
+            "il": {
+              ".validate": "newData.val() === now || newData.val() === data.val()"
+            },
+            "uid": {
+              ".validate": "newData.val() === auth.uid || newData.val() === data.val()"
+            },
+            "$altro": {
+              ".validate": false
+            }
+          },
+          "$altro": {
+            ".validate": false
+          }
         }
       },
       "ritmo": {
@@ -66,18 +76,26 @@
         }
       },
       "admin": {
-        "$uid": { ".read": "auth != null && auth.uid === $uid" }
+        "$uid": {
+          ".read": "auth != null && auth.uid === $uid"
+        }
       },
       "segnalazioni": {
         ".read": "auth != null && root.child('graffiti/admin').child(auth.uid).val() === true",
         "$p": {
           ".write": "auth != null && !newData.exists() && root.child('graffiti/admin').child(auth.uid).val() === true",
           "$uid": {
-            ".write": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'google.com' && newData.exists() && root.child('graffiti/pezzi').child($p).exists()",
+            ".write": "auth != null && auth.uid === $uid && newData.exists() && root.child('graffiti/pezzi').child($p).exists()",
             ".validate": "newData.hasChildren(['testo', 'il'])",
-            "testo": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 500" },
-            "il": { ".validate": "newData.val() === now" },
-            "$altro": { ".validate": false }
+            "testo": {
+              ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 500"
+            },
+            "il": {
+              ".validate": "newData.val() === now"
+            },
+            "$altro": {
+              ".validate": false
+            }
           }
         }
       }

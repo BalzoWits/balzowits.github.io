@@ -1,48 +1,64 @@
-// Dati condivisi: Firebase Realtime Database, lo stesso progetto di Officina, sotto graffiti/.
-//   pezzi/<id> = scheda del pezzo · mini/<id> (240 px), foto/<id> (1400 px) e grande/<id> (2560 px,
-//   solo per lo zoom; c'è se il pezzo ha grande: true) = JPEG in base64, mai modificati dopo il caricamento
+// Schede dei pezzi: Firebase Realtime Database (progetto solo della mappa), sotto graffiti/pezzi/<id>.
+// Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
-// L'SDK serve solo per l'accesso Google. Chi può fare cosa lo decidono le regole (regole.json).
-const firebaseConfig = {
-  apiKey: 'AIzaSyAL-1FJzLz0u3tZybk4SQiA_9cOJT3-MSg',
-  authDomain: 'officina-dee34.firebaseapp.com',
-  projectId: 'officina-dee34',
-  appId: '1:1067111827646:web:22600688832cc5d80cf6ef',
-};
-const DB = 'https://officina-dee34-default-rtdb.europe-west1.firebasedatabase.app/graffiti';
+// L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
+import { firebaseConfig, ARCHIVIO } from './config.js?v=2';
+const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
 
-let A, auth, pronto;
+let A, auth, pronto, avvisa = () => {};
+/** { uid, email, anonimo, admin } oppure null se da questo dispositivo non si è ancora aggiunto niente */
 export let utente = null;
 
+async function aggiorna(u) {
+  const io = utente = u ? { uid: u.uid, email: u.email, anonimo: u.isAnonymous, admin: false, token: () => u.getIdToken() } : null;
+  avvisa(io);
+  if (!u || u.isAnonymous) return;
+  const ok = await chiama('GET', `admin/${u.uid}`, undefined, true).catch(() => null);
+  if (ok === true && io === utente) { io.admin = true; avvisa(io); }
+}
 export function avviaAccesso(cambia) {
+  if (cambia) avvisa = cambia;
+  if (!DB) return Promise.resolve();
   return pronto ||= (async () => {
     const [{ initializeApp }, mod] = await Promise.all(['app', 'auth'].map(m => import(`${SDK}firebase-${m}.js`)));
     A = mod; auth = A.getAuth(initializeApp(firebaseConfig, 'graffiti'));
-    A.getRedirectResult(auth).catch(() => { /* nessun rientro da redirect */ });
-    A.onAuthStateChanged(auth, async u => {
-      utente = u ? { uid: u.uid, email: u.email, admin: false, token: () => u.getIdToken() } : null;
-      cambia(utente);
-      if (!u) return;
-      const io = utente;
-      const ok = await chiama('GET', `admin/${u.uid}`, undefined, true).catch(() => null);
-      if (ok === true && io === utente) { utente.admin = true; cambia(utente); }
-    });
-  })().catch(e => { pronto = null; throw e; });
+    await new Promise(ok => A.onAuthStateChanged(auth, u => { aggiorna(u); ok(); }));
+  })().catch(() => { pronto = null; throw new Error('Non riesco a collegarmi. Controlla la rete e riprova.'); });
 }
-export async function entra() {
-  if (!auth) throw new Error('L’accesso Google non si è ancora caricato. Riprova tra un attimo.');
+/** Nessun accesso richiesto: la prima volta che si scrive, il dispositivo riceve un'identità anonima. */
+async function identita() {
+  await avviaAccesso();
+  if (!utente) aggiorna((await A.signInAnonymously(auth)).user);
+}
+/** Collega l'account all'identità anonima, così i pezzi già aggiunti restano propri. Se l'account esiste già ci entra:
+    restituisce 'altro' perché i pezzi anonimi non si possono spostare. */
+export async function entraGoogle() {
+  if (!auth) throw new Error('L’accesso si sta ancora caricando. Riprova tra un attimo.');
   const g = new A.GoogleAuthProvider();
-  try { await A.signInWithPopup(auth, g); return true; } catch (e) {
-    if (/popup-blocked|operation-not-supported/.test(e.code)) { await A.signInWithRedirect(auth, g); return false; }
-    if (/popup-closed|cancelled/.test(e.code)) return false;
-    throw e;
+  try {
+    const u = auth.currentUser?.isAnonymous ? (await A.linkWithPopup(auth.currentUser, g)).user : (await A.signInWithPopup(auth, g)).user;
+    await u.getIdToken(true); await aggiorna(u); return 'ok';
+  } catch (e) {
+    if (/popup-closed|cancelled-popup/.test(e.code)) return null;
+    if (e.code !== 'auth/credential-already-in-use') throw e;
+    await aggiorna((await A.signInWithCredential(auth, A.GoogleAuthProvider.credentialFromError(e))).user); return 'altro';
   }
 }
-export const esci = () => A.signOut(auth);
+export async function entraMail(mail, password, nuova) {
+  await avviaAccesso();
+  const anonimo = auth.currentUser?.isAnonymous && auth.currentUser;
+  const u = !nuova ? (await A.signInWithEmailAndPassword(auth, mail, password)).user
+    : anonimo ? (await A.linkWithCredential(anonimo, A.EmailAuthProvider.credential(mail, password))).user : (await A.createUserWithEmailAndPassword(auth, mail, password)).user;
+  await u.getIdToken(true); await aggiorna(u);
+  return !nuova && anonimo ? 'altro' : 'ok';
+}
+export const nuovaPassword = async mail => { await avviaAccesso(); auth.languageCode = 'it'; return A.sendPasswordResetEmail(auth, mail); };
+export const esci = async () => { await A.signOut(auth); await aggiorna(null); };
 
 async function chiama(metodo, dove, corpo, conAccesso) {
+  if (!DB || !ARCHIVIO) throw Object.assign(new Error('La mappa non è ancora attiva.'), { negato: true });
   const q = conAccesso ? `?auth=${encodeURIComponent(await utente.token())}` : '';
   let r;
   try { r = await fetch(`${DB}${dove ? '/' + dove : ''}.json${q}`, { method: metodo, body: corpo === undefined ? undefined : JSON.stringify(corpo) }); }
@@ -54,34 +70,38 @@ async function chiama(metodo, dove, corpo, conAccesso) {
 
 export const leggi = () => chiama('GET', 'pezzi');
 
-// Le immagini non cambiano mai: si tengono sul dispositivo per non riscaricarle.
-const attesa = new Map();
-export function immagine(tipo, id) {
-  const k = `${tipo}/${id}`;
-  if (!attesa.has(k)) attesa.set(k, (async () => {
-    const url = `${DB}/${k}.json`;
-    const cassetto = await globalThis.caches?.open('graffiti-foto').catch(() => null);
-    const c = await cassetto?.match(url).catch(() => null);
-    if (c) return c.json();
-    const v = await chiama('GET', k);
-    if (typeof v !== 'string' || !v.startsWith('data:image/jpeg;base64,')) throw new Error('Foto mancante');
-    cassetto?.put(url, new Response(JSON.stringify(v))).catch(() => { /* spazio finito */ });
-    return v;
-  })().catch(e => { attesa.delete(k); throw e; }));
-  return attesa.get(k);
-}
+export const immagine = (tipo, id) => `${ARCHIVIO}/${tipo}/${encodeURIComponent(id)}.jpg`;
 
-/** Scheda, miniatura e foto in una scrittura sola: o si salva tutto o niente. `copre` = id dei pezzi che non si vedono più. */
-export const aggiungi = (id, scheda, { mini, foto, grande }, copre = []) => chiama('PATCH', '', {
-  [`pezzi/${id}`]: { ...scheda, uid: utente.uid, creato: ORA, ...(grande && { grande: true }) }, [`mini/${id}`]: mini, [`foto/${id}`]: foto, ...(grande && { [`grande/${id}`]: grande }), [`ritmo/${utente.uid}`]: ORA,
-  ...Object.fromEntries(copre.map(c => [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }])),
-}, true);
+const PERCHE = {
+  pieno: 'Lo spazio per le foto è finito: per ora non si possono aggiungere pezzi.', troppi: 'Per oggi hai raggiunto il massimo di pezzi. Riprova domani.',
+  'giorno-pieno': 'Oggi sono arrivate troppe foto. Riprova domani.', accesso: 'L’accesso è scaduto. Ricarica la pagina e riprova.', occupato: 'In questo momento stanno caricando in tanti. Riprova tra poco.',
+};
+async function archivio(metodo, dove, corpo, altre = {}) {
+  let r;
+  try { r = await fetch(`${ARCHIVIO}/${dove}`, { method: metodo, body: corpo, headers: metodo === 'GET' ? {} : { Authorization: `Bearer ${await utente.token()}`, ...altre } }); }
+  catch { throw new Error('Non c’è connessione. Riprova quando torna la rete.'); }
+  const v = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(PERCHE[v.errore] || `L’archivio delle foto non risponde (errore ${r.status}). Riprova tra poco.`);
+  return v;
+}
+export const spazio = () => archivio('GET', 'stato');
+
+/** Prima le foto, poi la scheda: se la scheda non passa si può riprovare con lo stesso id senza ricaricare le foto.
+    `copre` = id dei pezzi che non si vedono più. */
+export async function aggiungi(id, scheda, { mini, foto, grande }, copre = []) {
+  await identita();
+  await archivio('PUT', id, new Blob([mini, foto, grande]), { 'X-Pesi': [mini, foto, grande].map(b => b.size).join() });
+  return chiama('PATCH', '', {
+    [`pezzi/${id}`]: { ...scheda, uid: utente.uid, creato: ORA }, [`ritmo/${utente.uid}`]: ORA,
+    ...Object.fromEntries(copre.map(c => [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }])),
+  }, true);
+}
 /** campi vuoti = null, così vengono tolti */
 export const modifica = (id, campi) => chiama('PATCH', `pezzi/${id}`, campi, true);
-export const segnaBuff = (id, come) => chiama('PUT', `pezzi/${id}/buff`, come ? { come, il: ORA, uid: utente.uid } : null, true);
+export const segnaBuff = async (id, come) => { await identita(); return chiama('PUT', `pezzi/${id}/buff`, come ? { come, il: ORA, uid: utente.uid } : null, true); };
 export const sposta = (ids, punto) => chiama('PATCH', 'pezzi', Object.fromEntries(ids.flatMap(i => Object.entries(punto).map(([k, v]) => [`${i}/${k}`, v]))), true);
-export const elimina = id => chiama('PATCH', '', { [`pezzi/${id}`]: null, [`mini/${id}`]: null, [`foto/${id}`]: null, [`grande/${id}`]: null }, true);
-export const segnala = (id, testo) => chiama('PUT', `segnalazioni/${id}/${utente.uid}`, { testo, il: ORA }, true);
+export async function elimina(id) { await chiama('DELETE', `pezzi/${id}`, undefined, true); await archivio('DELETE', id).catch(() => { /* la scheda non c'è più: la foto non si vede */ }); }
+export const segnala = async (id, testo) => { await identita(); return chiama('PUT', `segnalazioni/${id}/${utente.uid}`, { testo, il: ORA }, true); };
 export const segnalazioni = () => chiama('GET', 'segnalazioni', undefined, true);
 export const chiudiSegnalazione = id => chiama('DELETE', `segnalazioni/${id}`, undefined, true);
 

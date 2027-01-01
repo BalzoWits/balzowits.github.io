@@ -8,8 +8,8 @@ const tok = (uid, prov = 'google.com') => { const t = Math.floor(Date.now() / 10
 const su = async (m, p, body, t, owner) => (await fetch(`${B}/${p}.json?${NS}${t ? '&auth=' + t : ''}`, { method: m, body: body === undefined ? undefined : JSON.stringify(body), headers: owner ? { Authorization: 'Bearer owner' } : {} }));
 const ok = async (...a) => { const r = await su(...a); assert.equal(r.status, 200, await r.text()); };
 const no = async (...a) => { const r = await su(...a); assert.ok([401, 403].includes(r.status), `doveva rifiutare: ${r.status} ${a[0]} ${a[1]}`); };
-const ORA = { '.sv': 'timestamp' }, J = 'data:image/jpeg;base64,AAAA';
-const nuovo = (id, uid, extra = {}, altro = {}) => ({ [`pezzi/${id}`]: { uid, muro: 'muro00000001', lat: 44.8, lng: 10.3, tipo: 'tag', creato: ORA, scattata: 1700000000000, ...extra }, [`mini/${id}`]: J, [`foto/${id}`]: J, [`ritmo/${uid}`]: ORA, ...altro });
+const ORA = { '.sv': 'timestamp' };
+const nuovo = (id, uid, extra = {}, altro = {}) => ({ [`pezzi/${id}`]: { uid, muro: 'muro00000001', lat: 44.8, lng: 10.3, tipo: 'tag', creato: ORA, scattata: 1700000000000, ...extra }, [`ritmo/${uid}`]: ORA, ...altro });
 const acceso = await fetch(B).then(() => true, () => false);
 const libera = uid => su('PUT', `graffiti/ritmo/${uid}`, 1, null, true);
 
@@ -20,43 +20,35 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   const a = tok('anna'), c = tok('carlo'), cap = tok('capo');
   await su('PUT', 'graffiti/admin/capo', true, null, true);
 
-  await no('PATCH', 'graffiti', nuovo('p1', 'anna'));
-  await no('PATCH', 'graffiti', nuovo('p1', 'anna'), c);
-  await no('PATCH', 'graffiti', nuovo('p1', 'anna'), tok('anna', 'anonymous'));
-  await ok('PATCH', 'graffiti', nuovo('p1', 'anna', { tag: 'X', grande: true }, { 'grande/p1': J }), a);
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna'), a); // troppo in fretta
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000001', 'anna'));
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000001', 'anna'), c);
+  await ok('PATCH', 'graffiti', nuovo('pezzo000000000000009', 'ospite'), tok('ospite', 'anonymous')); // senza accesso
+  await no('PATCH', 'graffiti/pezzi/pezzo000000000000009', { tag: 'Y' }, tok('altro', 'anonymous'));
+  await ok('PATCH', 'graffiti', nuovo('pezzo000000000000001', 'anna', { tag: 'X' }), a);
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna'), a); // troppo in fretta
   await libera('anna');
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna', { creato: 5 }), a);
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna', { strano: 1 }), a);
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna', { lat: 200 }), a);
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna', { grande: true }), a);
-  await no('PATCH', 'graffiti', nuovo('p2', 'anna', {}, { 'foto/p2': 'data:text/html,ciao' }), a);
-  const senza = nuovo('p2', 'anna'); delete senza['foto/p2'];
-  await no('PATCH', 'graffiti', senza, a);
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna', { creato: 5 }), a);
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna', { strano: 1 }), a);
+  await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna', { lat: 200 }), a);
 
   // tutti leggono, nessuno vede email o dati privati
-  await ok('GET', 'graffiti/pezzi'); await ok('GET', 'graffiti/foto/p1'); await no('GET', 'graffiti'); await no('GET', 'users/anna'); await no('GET', 'graffiti/foto');
+  await ok('GET', 'graffiti/pezzi'); await no('GET', 'graffiti'); await no('GET', 'users/anna');
   // altri: solo il segno di buffato
-  await no('PATCH', 'graffiti/pezzi/p1', { tag: 'Y' }, c); await no('DELETE', 'graffiti/pezzi/p1', undefined, c);
-  await no('PUT', 'graffiti/foto/p1', J, c); await no('PUT', 'graffiti/foto/p1', J, a); await no('DELETE', 'graffiti/foto/p1', undefined, c);
-  await no('PUT', 'graffiti/pezzi/p1/buff', { come: 'buffato', il: ORA, uid: 'carlo' });
-  await ok('PUT', 'graffiti/pezzi/p1/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
+  await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { tag: 'Y' }, c); await no('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, c);
+  await no('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'carlo' });
+  await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
   await no('PUT', 'graffiti/pezzi/boh/buff', { come: 'buffato', il: ORA, uid: 'carlo' }, c);
-  await ok('PUT', 'graffiti/pezzi/p1/buff', null, a);
-  await ok('PATCH', 'graffiti', nuovo('p3', 'carlo', {}, { 'pezzi/p1/buff': { come: 'coperto', il: ORA, uid: 'carlo' } }), c);
+  await ok('PUT', 'graffiti/pezzi/pezzo000000000000001/buff', null, a);
+  await ok('PATCH', 'graffiti', nuovo('pezzo000000000000003', 'carlo', {}, { 'pezzi/pezzo000000000000001/buff': { come: 'coperto', il: ORA, uid: 'carlo' } }), c);
   // proprietario
-  await ok('PATCH', 'graffiti/pezzi/p1', { tag: 'Y', note: null, anno: 1999 }, a);
-  await no('PATCH', 'graffiti/pezzi/p1', { uid: 'carlo' }, a); await no('PATCH', 'graffiti/pezzi/p1', { creato: 1 }, a);
-  await ok('PATCH', 'graffiti/pezzi', { 'p1/lat': 45, 'p1/lng': 9 }, a); await no('PATCH', 'graffiti/pezzi', { 'p1/lat': 45, 'p3/lat': 9 }, a);
+  await ok('PATCH', 'graffiti/pezzi/pezzo000000000000001', { tag: 'Y', note: null, anno: 1999 }, a);
+  await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { uid: 'carlo' }, a); await no('PATCH', 'graffiti/pezzi/pezzo000000000000001', { creato: 1 }, a);
+  await ok('PATCH', 'graffiti/pezzi', { 'pezzo000000000000001/lat': 45, 'pezzo000000000000001/lng': 9 }, a); await no('PATCH', 'graffiti/pezzi', { 'pezzo000000000000001/lat': 45, 'pezzo000000000000003/lat': 9 }, a);
   // segnalazioni
-  await ok('PUT', 'graffiti/segnalazioni/p1/carlo', { testo: 'targa', il: ORA }, c);
+  await ok('PUT', 'graffiti/segnalazioni/pezzo000000000000001/carlo', { testo: 'targa', il: ORA }, c);
   await no('GET', 'graffiti/segnalazioni', undefined, c); await ok('GET', 'graffiti/segnalazioni', undefined, cap);
-  await no('DELETE', 'graffiti/segnalazioni/p1', undefined, c); await ok('DELETE', 'graffiti/segnalazioni/p1', undefined, cap);
+  await no('DELETE', 'graffiti/segnalazioni/pezzo000000000000001', undefined, c); await ok('DELETE', 'graffiti/segnalazioni/pezzo000000000000001', undefined, cap);
   // admin
   await no('PUT', 'graffiti/admin/anna', true, a); await ok('GET', 'graffiti/admin/capo', undefined, cap);
-  const via = id => ({ [`pezzi/${id}`]: null, [`mini/${id}`]: null, [`foto/${id}`]: null, [`grande/${id}`]: null });
-  await no('PATCH', 'graffiti', via('p1'), c); await ok('PATCH', 'graffiti', via('p3'), cap); await ok('PATCH', 'graffiti', via('p1'), a);
-  assert.equal(await (await su('GET', 'graffiti/grande/p1')).json(), null);
-  // gli altri siti funzionano come prima
-  await ok('PUT', 'users/anna/progetti', { a: 1 }, a); await no('GET', 'users/anna', undefined, c);
+  await no('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, c); await ok('DELETE', 'graffiti/pezzi/pezzo000000000000003', undefined, cap); await ok('DELETE', 'graffiti/pezzi/pezzo000000000000001', undefined, a);
 });

@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Graffiti">
 <script src="/torna.js" defer></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
-<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=2">
 <script src="lib/leaflet.js" defer></script><script src="lib/leaflet.markercluster.js" defer></script>
-<script type="module" src="app.js?v=1"></script>
+<script type="module" src="app.js?v=2"></script>
 </head>
 <body data-vista="mappa">
 <h1 class="sr">Mappa dei graffiti</h1>
@@ -22,7 +22,7 @@
     <input id="q" type="search" placeholder="Tag, crew, via o città" aria-label="Cerca un tag, una crew, una via o una città" autocomplete="off" enterkeyhint="search">
     <button type="button" id="bFiltri" aria-haspopup="dialog">Filtri</button>
   </form>
-  <button type="button" id="bIo" aria-haspopup="dialog">Accedi</button>
+  <button type="button" id="bIo" aria-haspopup="dialog">I miei</button>
   <div id="viste" role="group" aria-label="Vista"><button type="button" data-v="mappa" aria-pressed="true">Mappa</button><button type="button" data-v="galleria" aria-pressed="false">Galleria</button></div>
 </header>
 <main>
@@ -57,6 +57,15 @@
   <label>Tipo<select name="tipo"></select></label><label>Anno<select name="anno"></select></label>
   <label class="riga" id="lMiei"><input type="checkbox" name="miei"><span>Solo quelli aggiunti da me</span></label>
   <div class="azioni"><button type="button" id="bAzzera">Azzera</button><button class="forte">Mostra</button></div>
+</form></dialog>
+<dialog id="dAccesso" aria-labelledby="accTitolo"><form id="accesso" novalidate>
+  <div class="capo"><h2 id="accTitolo">I tuoi pezzi</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
+  <p id="accTesto"></p><button type="button" id="bMiei" class="forte">Mostra i miei pezzi</button>
+  <button type="button" id="bGoogle">Continua con Google</button>
+  <label>Email<input name="email" type="email" autocomplete="email"></label><label>Password<input name="password" type="password" autocomplete="current-password"></label>
+  <p id="errAccesso" class="errore" role="alert" hidden></p>
+  <div class="azioni"><button>Entra</button><button type="button" id="bCrea">Crea account</button></div>
+  <button type="button" id="bScorda" class="link">Password dimenticata?</button><small>Nome ed email non vengono mostrati a nessuno.</small>
 </form></dialog>
 <dialog id="dPiccolo" aria-label="Messaggio"></dialog>
 <dialog id="dZoom" aria-label="Foto ingrandita"><div id="zoom"></div><p id="zStato" role="status"></p><button type="button" data-chiudi aria-label="Chiudi la foto">✕</button></dialog>
