@@ -56,7 +56,7 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   const A1 = 'pezzo000000000000001', C3 = 'pezzo000000000000003', mur = (uid, v = [A1, C3], altro = {}) => ({ pezzi: v.join(), uid, il: ORA, ...altro });
   await no('PUT', `graffiti/murate/${A1}`, mur('anna')); await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), a);
   await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1]), a); await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, 'x']), a); await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { x: 1 }), a);
-  await no('PUT', `graffiti/murate/${A1}`, mur('anna', Array(21).fill(A1)), a); await ok('PUT', `graffiti/murate/${A1}`, mur('anna', Array(20).fill(A1)), a);
+  await no('PUT', `graffiti/murate/${A1}`, mur('anna', Array(501).fill(A1)), a); await ok('PUT', `graffiti/murate/${A1}`, mur('anna', Array(500).fill(A1)), a);
   await ok('PUT', `graffiti/murate/${A1}`, mur('anna', [C3, A1]), a); await ok('GET', 'graffiti/murate');
   await no('PUT', `graffiti/murate/${A1}`, mur('carlo'), c); await no('DELETE', `graffiti/murate/${A1}`, undefined, c);
   for (const x of [{ [A1]: 'ciao' }, { [A1]: 5 }, { ['x'.repeat(20)]: '0,0,1000,1000,0' }]) await no('PUT', `graffiti/murate/${A1}`, mur('anna', [A1, C3], { tagli: x }), a);

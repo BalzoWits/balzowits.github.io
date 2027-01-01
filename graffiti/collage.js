@@ -1,6 +1,6 @@
 // Collage delle murate: foto ritagliate e raddrizzate sul momento, gli originali non cambiano.
 // Un ritaglio è { x0, y0, x1, y1 (millesimi della foto), gradi }; si salva come 'x0,y0,x1,y1,gradi'.
-import { bordi } from './core.js?v=9';
+import { bordi } from './core.js?v=12';
 
 const prese = new Map();
 /** Foto già decodificata. Con CORS, per poterne leggere i pixel; senza, si vede lo stesso ma niente ritaglio automatico. */
@@ -11,14 +11,17 @@ export function foto(url, tieni = true) {
   if (tieni) { prese.set(url, p); p.catch(() => prese.delete(url)); }
   return p;
 }
+const cornici = new Map();
+/** Ritaglio automatico già trovato per la foto a questo indirizzo. */
+export const cornice = url => cornici.get(url) || null;
 /** Ritaglio che toglie una cornice a tinta unita; null se non c'è. */
 export function automatico(i) {
-  if (i.auto !== undefined) return i.auto;
+  if (cornici.has(i.src)) return cornici.get(i.src);
   const k = Math.min(1, 400 / Math.max(i.naturalWidth, i.naturalHeight)), w = Math.round(i.naturalWidth * k), h = Math.round(i.naturalHeight * k);
   const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d', { willReadFrequently: true });
   x.drawImage(i, 0, 0, w, h);
-  try { i.auto = bordi(x.getImageData(0, 0, w, h).data, w, h); } catch { i.auto = null; }
-  return i.auto;
+  let r; try { r = bordi(x.getImageData(0, 0, w, h).data, w, h); } catch { r = null; }
+  cornici.set(i.src, r); return r;
 }
 export const INTERA = { x0: 0, y0: 0, x1: 1000, y1: 1000, gradi: 0 };
 /** Foto ritagliata su una tela larga o alta al massimo `max` punti. */
@@ -29,6 +32,24 @@ export function ritaglia(i, t, max = 1400, tela = document.createElement('canvas
   const x = tela.getContext('2d');
   x.scale(k, k); x.translate(W / 2 - W * t.x0 / 1000, H / 2 - H * t.y0 / 1000); x.rotate(t.gradi * Math.PI / 180); x.drawImage(i, -W / 2, -H / 2);
   return tela;
+}
+
+/** Poche foto alla volta: una murata può averne decine e il telefono non le regge tutte insieme. */
+let libere = 4; const attesa = [];
+export async function inFila(fa) {
+  if (libere) libere--; else await new Promise(ok => attesa.push(ok));
+  try { return await fa(); } finally { const altra = attesa.shift(); if (altra) altra(); else libere++; }
+}
+const occhi = new WeakMap();
+/** Disegna le tele `data-tela` dentro `dove` solo quando stanno per vedersi. `url` e `taglio` ricevono l'id del pezzo. */
+export function riempi(dove, url, taglio) {
+  occhi.get(dove)?.disconnect();
+  const tele = [...dove.querySelectorAll('[data-tela]')], tante = tele.length > 24;
+  const occhio = new IntersectionObserver(v => v.filter(x => x.isIntersecting).forEach(({ target: c }) => {
+    occhio.unobserve(c);
+    inFila(async () => { if (c.isConnected) ritaglia(await foto(url(c.dataset.tela), !tante), taglio(c.dataset.tela), +c.dataset.max || (tante ? 600 : 900), c); }).catch(() => null);
+  }), { rootMargin: '300px' });
+  occhi.set(dove, occhio); tele.forEach(c => occhio.observe(c));
 }
 
 const MANIGLIE = [['x0', 'y0', 'angolo in alto a sinistra'], ['', 'y0', 'bordo in alto'], ['x1', 'y0', 'angolo in alto a destra'], ['x1', '', 'bordo destro'], ['x1', 'y1', 'angolo in basso a destra'], ['', 'y1', 'bordo in basso'], ['x0', 'y1', 'angolo in basso a sinistra'], ['x0', '', 'bordo sinistro']];

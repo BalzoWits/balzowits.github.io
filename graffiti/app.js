@@ -1,8 +1,8 @@
-import * as D from './dati.js?v=11';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=11';
-import { metti as mettiSfondo } from './sfondo.js?v=11';
-import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=11';
-import { prepara, anteprima } from './foto.js?v=11';
+import * as D from './dati.js?v=12';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=12';
+import { metti as mettiSfondo } from './sfondo.js?v=12';
+import { foto, ritaglia, ritocca, inFila, cornice, riempi as riempiTele } from './collage.js?v=12';
+import { prepara, anteprima } from './foto.js?v=12';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -331,7 +331,7 @@ $('bSalta').onclick = () => completa(bozza.coda.ids, bozza.coda.k + 1);
 $('bIllegg').onclick = () => { mem.scrivi('illeggibili', [...new Set([...(mem.leggi('illeggibili') || []), bozza.id])]); completa(bozza.coda.ids, bozza.coda.k + 1); };
 
 /* ---------- più foto insieme ---------- */
-const MAX_LOTTO = 20; // quanti ne stanno in una murata
+const MAX_LOTTO = 60; // per volta: l'archivio ne accetta 100 al giorno a persona
 async function aggiungiAlLotto(file) {
   const b = bozza, v = b.lotto ||= [], troppe = v.length + file.length - MAX_LOTTO, rotte = [];
   b.foto = null; $('antep').hidden = $('altrove').hidden = $('lTag').hidden = $('lData').hidden = $('lCopre').hidden = true; $('modulo').copre.checked = false;
@@ -384,8 +384,7 @@ async function salvaLotto(b, comuni, f) {
   let nota = rotte.length ? `${rotte.length === 1 ? 'Una foto non si è aperta' : `${rotte.length} foto non si sono aperte`}. ` : '';
   if (insieme || acc) {
     const tutte = [...(mia ? mia.pezzi : acc ? [acc] : []), ...(insieme ? ids : ids.slice(0, 1))];
-    if (tutte.length > 20) nota += 'La murata avrebbe più di 20 pezzi: queste foto sono rimaste separate. ';
-    else if (tutte.length > 1) await D.salvaMurata(mia?.id || ids[0], tutte, mia?.uid, Object.fromEntries(Object.entries(mia?.tagli || {}).map(([k, t]) => [k, inTesto(t)]))).catch(() => { nota += 'La murata non si è salvata: uniscile dalla scheda di un pezzo. '; });
+    if (tutte.length > 1) await D.salvaMurata(mia?.id || ids[0], tutte, mia?.uid, Object.fromEntries(Object.entries(mia?.tagli || {}).map(([k, t]) => [k, inTesto(t)]))).catch(e => { nota += `La murata non si è salvata: uniscile dalla scheda di un pezzo. ${e.message} `; });
   }
   return { ids, nota };
 }
@@ -488,12 +487,12 @@ function disegnaInfo() {
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
 /* ---------- murate: più pezzi affiancati ---------- */
 /** Riempie le tele `data-tela` con le foto ritagliate. */
-const riempi = (dove, tagli) => dove.querySelectorAll('[data-tela]').forEach(c => foto(D.immagine('foto', c.dataset.tela)).then(i => ritaglia(i, tagli[c.dataset.tela], +c.dataset.max || 900, c), () => null));
+const riempi = (dove, tagli) => riempiTele(dove, id => D.immagine('foto', id), id => tagli[id]);
 const tela = id => `<canvas data-tela="${esc(id)}" width="200" height="150" role="img" aria-label="${esc(nome(pezzi[id]))}"></canvas>`;
 const puoMurata = m => !!io && (io.admin || io.uid === m.uid);
-/** Pezzi che si possono affiancare a `p`: entro 150 metri e non già in un'altra murata. */
-const affiancabili = (p, mia) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
-  .map(([id, x]) => ({ p: { ...x, id }, m: distanza(x, p) })).filter(x => x.m <= 150).sort((a, b) => a.m - b.m);
+/** Pezzi che si possono affiancare a `p`: entro 150 metri da lui o dalla sua murata, e non già in un'altra. */
+const affiancabili = (p, mia, da = [p, ...(mia?.pezzi || []).map(i => pezzi[i])]) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
+  .map(([id, x]) => ({ p: { ...x, id }, m: Math.min(...da.map(y => distanza(x, y))) })).filter(x => x.m <= 150).sort((a, b) => a.m - b.m);
 /** Murata che posso cambiare più vicina a un pezzo sciolto, entro 150 metri: { m, vicino: id }. */
 const murataVicina = p => insiemi.filter(puoMurata).map(m => ({ m, ...m.pezzi.map(id => ({ vicino: id, d: distanza(pezzi[id], p) })).sort((a, b) => a.d - b.d)[0] })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d)[0];
 /** Scelta e ordine dei pezzi. `conId` = pezzo da mettere subito accanto, con tutta la sua murata. */
@@ -507,13 +506,13 @@ function apriMurata(id, conId) {
     const y = d.scrollTop, altri = vic.filter(x => !v.includes(x.p.id));
     d.innerHTML = `<div class="capo"><h2 id="muTitolo">Murata</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
       <div class="fila">${v.map(tela).join('')}</div>
-      <p>Trascina i pezzi per metterli nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>${v.length > 20 ? '<p class="errore">Una murata può avere al massimo 20 pezzi: togline uno.</p>' : ''}
+      <p>Trascina i pezzi per metterli nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>
       <div class="posti">${v.map(i => `<button type="button" data-id="${esc(i)}"><canvas data-tela="${esc(i)}" data-max="300" width="100" height="100" aria-hidden="true"></canvas><b></b><span>${esc(nome(pezzi[i]))}</span></button>`).join('')}</div>
       <div class="azioni"><button type="button" data-inverti>Inverti l’ordine</button>${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}</div>
-      ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.slice(0, 20).map(x => `<li>${mini(x.p)}<b>${esc(nome(x.p))}</b><small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}" ${v.length < 20 ? '' : 'disabled'}>Aggiungi</button></li>`).join('')}</ul>` : ''}
+      ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.map(x => `<li>${mini(x.p)}<b>${esc(nome(x.p))}</b><small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}">Aggiungi</button></li>`).join('')}</ul>` : ''}
       <div class="barra"><p class="errore" role="alert" hidden></p><div class="scelto"><b></b><label><span class="nas">Posto da sinistra</span><select data-posto></select></label></div>
       <div class="azioni"><button type="button" data-su aria-label="Sposta a sinistra">←</button><button type="button" data-giu aria-label="Sposta a destra">→</button><button type="button" data-rit>Ritaglia</button><button type="button" data-via>Togli</button></div>
-      <button type="button" class="forte" data-salva ${v.length < 2 || v.length > 20 ? 'disabled' : ''}>Salva la murata</button></div>`;
+      <button type="button" class="forte" data-salva ${v.length < 2 ? 'disabled' : ''}>Salva la murata</button></div>`;
     d.querySelector('[data-posto]').innerHTML = v.map((_, j) => `<option value="${j}">${j + 1}° posto</option>`).join('');
     riempi(d, tagli); ordina(); d.scrollTop = y;
   };
@@ -639,21 +638,43 @@ $('dMuro').addEventListener('click', async e => {
 
 /* ---------- foto a tutto schermo, con lo zoom della mappa ---------- */
 let lente = null;
-const apriLente = lim => { lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -8, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) }); const adatta = () => { lente.setMinZoom(-8); lente.fitBounds(lim, { animate: false }); lente.setMinZoom(lente.getZoom()); }; adatta(); lente.on('resize', adatta); }; // girando il telefono si rivede tutta
+const apriLente = (lim, daInizio) => {
+  lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -14, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) });
+  const adatta = () => {
+    lente.setMinZoom(-14); lente.fitBounds(lim, { animate: false }); lente.setMinZoom(lente.getZoom());
+    // una striscia lunghissima sarebbe alta pochi punti: si parte dall'inizio, a un'altezza che si guarda bene
+    const { x, y } = lente.getSize(), alta = y * .55, z = Math.log2(alta / 1000);
+    if (daInizio && 1000 * 2 ** lente.getZoom() < y * .25) { lente.setView([500, x / 2 / 2 ** z], z, { animate: false }); return true; }
+    return false;
+  };
+  lente.on('resize', adatta); return adatta(); // girando il telefono si riadatta
+};
 /** Tutta la murata in una striscia: foto alla stessa altezza, una di fianco all'altra. */
 async function vediMurata(m) {
-  const d = $('dZoom'), st = $('zStato'); d.dataset.id = m.id; d.showModal(); st.textContent = 'Carico la murata…';
-  const v = (await Promise.all(m.pezzi.map(async id => { try { return { id, c: ritaglia(await foto(D.immagine('foto', id)), m.tagli[id]) }; } catch { return null; } }))).filter(Boolean);
-  const aperta = () => d.open && d.dataset.id === m.id;
+  const d = $('dZoom'), st = $('zStato'), n = m.pezzi.length, tante = n > 12; d.dataset.id = m.id; d.showModal(); st.textContent = 'Carico la murata…';
+  const aperta = () => d.open && d.dataset.id === m.id; let fatte = 0;
+  const jpeg = async tela => { const f = { l: tela.width, h: tela.height, b: await new Promise(ok => tela.toBlob(ok, 'image/jpeg', .9)) }; tela.width = tela.height = 0; if (!f.b) throw new Error('foto'); return f; };
+  const prendi = (id, tipo, max) => inFila(async () => { if (!aperta()) throw new Error('chiusa'); if (tipo === 'grande' && !m.tagli[id]) ritaglia(await foto(D.immagine('foto', id), !tante), null, 50); // la cornice si cerca sulla foto ridotta
+    return jpeg(ritaglia(await foto(D.immagine(tipo, id), tipo === 'foto' && !tante), m.tagli[id] || (tipo === 'grande' && cornice(D.immagine('foto', id))) || null, max)); });
+  const v = (await Promise.all(m.pezzi.map(async id => { try { const f = await prendi(id, 'foto', tante ? 1000 : 1400); if (aperta() && n > 4) st.textContent = `Carico la murata… ${++fatte} di ${n}`; return { id, f }; } catch { return null; } }))).filter(Boolean);
   if (!aperta()) return;
   if (!v.length) { st.textContent = 'Le foto non si caricano. Riprova tra poco.'; return; }
-  let x = 0; for (const p of v) p.lim = [[0, x], [1000, x += 1000 * p.c.width / p.c.height]];
-  apriLente([[0, 0], [1000, x]]);
-  const metti = async (p, c) => { const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .9)).catch(() => null); if (!b || !aperta()) return; const u = URL.createObjectURL(b), o = L.imageOverlay(u, p.lim).addTo(lente); o.on('load', () => { p.o?.remove(); p.o = o; }); o.on('remove', () => URL.revokeObjectURL(u)); };
-  await Promise.all(v.map(p => metti(p, p.c)));
-  const manca = m.pezzi.length - v.length; st.textContent = manca ? `${manca === 1 ? 'Una foto non si è caricata' : `${manca} foto non si sono caricate`}.` : '';
-  if (v.length > 8) return; // le foto grandi una alla volta, e solo se sono poche: la memoria del telefono non è infinita
-  for (const p of v) { if (!aperta()) return; try { await metti(p, ritaglia(await foto(D.immagine('grande', p.id), false), m.tagli[p.id] || ritaglioDi(await foto(D.immagine('foto', p.id))), 2600)); } catch { /* resta quella ridotta */ } }
+  let x = 0; for (const p of v) p.lim = [[0, x], [1000, x += 1000 * p.f.l / p.f.h]];
+  const lunga = apriLente([[0, 0], [1000, x]], true), io = lente;
+  const metti = (p, f) => { const u = URL.createObjectURL(f.b), o = L.imageOverlay(u, p.lim).addTo(io), via = p.o; p.o = o; o.on('load', () => via?.remove()); o.on('remove', () => URL.revokeObjectURL(u)); };
+  v.forEach(p => metti(p, p.f));
+  const manca = n - v.length; st.textContent = manca ? `${manca === 1 ? 'Una foto non si è caricata' : `${manca} foto non si sono caricate`}.` : lunga ? 'Scorri di lato. Allontana per vederla tutta.' : '';
+  // foto grandi solo per i pezzi che si stanno guardando da vicino; quando escono dallo schermo torna quella ridotta
+  let giro = 0;
+  const nitide = async () => {
+    const g = ++giro, b = io.getBounds(), k = 2 ** io.getZoom() * devicePixelRatio, serve = p => b.intersects(p.lim) && 1000 * k > p.f.h * 1.15;
+    for (const p of v) if (p.grande && !b.pad(.5).intersects(p.lim)) { p.grande = false; metti(p, p.f); }
+    for (const p of v.filter(q => !q.grande && serve(q)).slice(0, 6)) {
+      try { const f = await prendi(p.id, 'grande', 2600); if (g !== giro || lente !== io) return; p.grande = true; metti(p, f); } catch { /* resta quella ridotta */ }
+      if (g !== giro || lente !== io) return;
+    }
+  };
+  let t; io.on('moveend', () => { clearTimeout(t); t = setTimeout(nitide, 250); }); nitide();
 }
 async function ingrandisci(p) {
   $('dZoom').showModal(); $('zStato').textContent = '';

@@ -2,7 +2,7 @@
 // Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
 // L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
-import { firebaseConfig, ARCHIVIO } from './config.js?v=11';
+import { firebaseConfig, ARCHIVIO } from './config.js?v=12';
 const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
@@ -73,7 +73,7 @@ export const leggi = () => chiama('GET', 'pezzi');
 export const leggiMurate = () => chiama('GET', 'murate').then(v => v || {}, () => null);
 /** `id` = murata da cambiare, oppure un proprio pezzo che ne fa parte; `di` = chi l'ha creata, se c'è già */
 export const salvaMurata = (id, ids, di, tagli) => chiama('PUT', `murate/${id}`, { pezzi: ids.join(), uid: di || utente.uid, il: ORA, tagli }, true)
-  .catch(e => { throw e.negato && Object.keys(tagli).length ? new Error('Il database non accetta ancora i ritagli: vanno pubblicate le regole nuove.') : e; });
+  .catch(e => { throw e.negato && (ids.length > 20 || Object.keys(tagli).length) ? new Error('Il database non accetta ancora ritagli o più di 20 pezzi: vanno pubblicate le regole nuove.') : e; });
 export const sciogliMurata = id => chiama('DELETE', `murate/${id}`, undefined, true);
 
 export const immagine = (tipo, id) => `${ARCHIVIO}/${tipo}/${encodeURIComponent(id)}.jpg`;
@@ -128,7 +128,7 @@ export async function indirizzo({ lat, lng }) {
   try { const p = (await prendi(`${PHO}reverse?lat=${lat}&lon=${lng}`)).features?.[0]?.properties || {}; return taglia(p.street || p.name, p.city || p.town || p.village); } catch { return taglia(); }
 }
 let elenco;
-export const luoghi = () => elenco ||= prendi('luoghi.json?v=11').catch(() => { elenco = null; return []; });
+export const luoghi = () => elenco ||= prendi('luoghi.json?v=12').catch(() => { elenco = null; return []; });
 const photon = async (q, { lat, lng }, ferma) => {
   const visti = new Set();
   return (await prendi(`${PHO}api/?limit=6&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&q=${encodeURIComponent(q)}`, ferma)).features.map(({ properties: p, geometry: g }) => {
