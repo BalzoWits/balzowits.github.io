@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Graffiti">
 <script src="/torna.js" defer></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
-<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=10">
 <script src="lib/leaflet.js" defer></script><script src="lib/leaflet.markercluster.js" defer></script>
-<script type="module" src="app.js?v=9"></script>
+<script type="module" src="app.js?v=10"></script>
 </head>
 <body data-vista="mappa">
 <h1 class="sr">Mappa dei graffiti</h1>
@@ -43,16 +43,19 @@
 <dialog id="dRitaglio" class="lato" aria-labelledby="riTitolo"></dialog>
 <dialog id="dModulo" class="lato" aria-labelledby="modTitolo"><form id="modulo" novalidate>
   <div class="capo"><h2 id="modTitolo"></h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
-  <label id="lFoto" class="foto"><input type="file" id="iFoto" accept="image/*"><img id="antep" alt="" hidden><span id="tFoto">Scatta o scegli la foto</span></label>
+  <label id="lFoto" class="foto"><input type="file" id="iFoto" accept="image/*" multiple><img id="antep" alt="" hidden><span id="tFoto">Scatta o scegli la foto</span></label>
+  <img id="modFoto" alt="" hidden>
   <div id="altrove" class="nota" hidden></div>
-  <label>Tag <small>se si capisce</small><input name="tag" maxlength="60" list="elTag" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <div id="lotto" hidden></div>
+  <label id="lTag">Tag <small>se si capisce</small><input name="tag" maxlength="60" list="elTag" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
   <label>Crew <small>più di una: separale con uno spazio</small><input name="crew" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
   <div id="crewPronte" class="azioni" hidden></div>
   <div class="due"><label>Tipo<select name="tipo"></select></label><label>Anno del pezzo<input name="anno" inputmode="numeric" maxlength="4" placeholder="se si vede"></label></div>
   <label>Note<textarea name="note" rows="3" maxlength="1000"></textarea></label>
-  <label>Data e ora della foto<input name="scattata" type="datetime-local"></label>
-  <div id="soloNuovo"><label>La tua firma <small>facoltativa, la vedono tutti</small><input name="firma" maxlength="40" autocomplete="off"></label><label class="riga" id="lCopre" hidden><input type="checkbox" name="copre"><span id="tCopre"></span></label><label class="riga" id="lAccanto" hidden><input type="checkbox" name="accanto"><span id="tAccanto"></span></label></div>
+  <label id="lData">Data e ora della foto<input name="scattata" type="datetime-local"></label>
+  <div id="soloNuovo"><label>La tua firma <small>facoltativa, la vedono tutti</small><input name="firma" maxlength="40" autocomplete="off"></label><label class="riga" id="lCopre" hidden><input type="checkbox" name="copre"><span id="tCopre"></span></label><label class="riga" id="lInsieme" hidden><input type="checkbox" name="insieme"><span>Sono tutte della stessa murata</span></label><label class="riga" id="lAccanto" hidden><input type="checkbox" name="accanto"><span id="tAccanto"></span></label></div>
   <p id="errModulo" class="errore" role="alert" hidden></p>
+  <div id="passi" class="azioni" hidden><button type="button" id="bSalta">Salta</button><button type="button" id="bIllegg">La tag non si legge</button></div>
   <button class="forte" id="bSalva">Salva</button>
 </form></dialog>
 <dialog id="dFiltri" aria-labelledby="fTitolo"><form id="filtri" method="dialog">
@@ -66,6 +69,7 @@
 <dialog id="dAccesso" aria-labelledby="accTitolo"><form id="accesso" novalidate>
   <div class="capo"><h2 id="accTitolo">I tuoi pezzi</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
   <p id="accTesto"></p><button type="button" id="bMiei" class="forte">Mostra i miei pezzi</button>
+  <button type="button" id="bCompleta" hidden></button>
   <button type="button" id="bGoogle">Continua con Google</button>
   <label>Email<input name="email" type="email" autocomplete="email"></label><label>Password<input name="password" type="password" autocomplete="current-password"></label>
   <p id="errAccesso" class="errore" role="alert" hidden></p>

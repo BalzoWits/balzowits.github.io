@@ -1,8 +1,8 @@
-import * as D from './dati.js?v=9';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=9';
-import { metti as mettiSfondo } from './sfondo.js?v=9';
-import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=9';
-import { prepara } from './foto.js?v=9';
+import * as D from './dati.js?v=10';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=10';
+import { metti as mettiSfondo } from './sfondo.js?v=10';
+import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=10';
+import { prepara, anteprima } from './foto.js?v=10';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -173,9 +173,12 @@ let segn = {};
 async function contaSegn() { segn = io?.admin ? await D.segnalazioni().catch(() => null) || {} : {}; const k = Object.keys(segn).length; $('bIo').innerHTML = `I miei${k ? ` <span class="conto" aria-label="${k === 1 ? '1 pezzo segnalato' : `${k} pezzi segnalati`}">${k}</span>` : ''}`; }
 const accendi = () => D.avviaAccesso(u => { io = u; contaSegn(); if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
 const mieiPezzi = () => io ? Object.values(pezzi).filter(p => p.uid === io.uid).length : 0;
+/** I miei pezzi ancora senza tag, tranne quelli segnati come illeggibili su questo dispositivo. */
+const daCompletare = () => { const no = mem.leggi('illeggibili') || []; return io ? Object.entries(pezzi).filter(([id, p]) => p.uid === io.uid && !p.tag && !no.includes(id)).sort((a, b) => a[1].scattata - b[1].scattata).map(x => x[0]) : []; };
+const testoCompleta = k => k === 1 ? 'Completa 1 pezzo senza tag' : `Completa ${k} pezzi senza tag`;
 const mostraMiei = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', crew: '', miei: io.uid }); $('q').value = ''; ridisegna(); inquadra(); mostraVista('galleria'); };
 $('bIo').onclick = async () => {
-  const n = mieiPezzi(), quanti = n === 1 ? '1 pezzo' : `${n} pezzi`, vedi = n ? [['miei', 'Mostra i miei pezzi', 'forte']] : [];
+  const n = mieiPezzi(), quanti = n === 1 ? '1 pezzo' : `${n} pezzi`, manca = daCompletare(), vedi = n ? [...(manca.length ? [['completa', testoCompleta(manca.length)]] : []), ['miei', 'Mostra i miei pezzi', 'forte']] : [];
   if (!io || io.anonimo) return apriAccesso(n, quanti);
   let rev = '';
   if (io.admin) {
@@ -189,11 +192,12 @@ $('bIo').onclick = async () => {
   d.querySelectorAll('[data-vedi]').forEach(b => { b.onclick = () => { d.close(); apri(pezzi[b.dataset.vedi].muro, b.dataset.vedi); }; });
   d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => { b.closest('.segn').remove(); contaSegn(); }, e => avviso(e.message)); });
   d.querySelectorAll('[data-canc]').forEach(b => { b.onclick = () => { const id = b.dataset.canc, w = tutti.find(x => x.id === pezzi[id].muro); d.close(); apri(w.id, id); AZIONI.elimina({ ...pezzi[id], id }, w).catch(e => avviso2(e.message)); }; });
-  const k = await r; if (k === 'esci') D.esci(); if (k === 'miei') mostraMiei();
+  const k = await r; if (k === 'esci') D.esci(); if (k === 'miei') mostraMiei(); if (k === 'completa') completa(manca);
 };
 function apriAccesso(n, quanti) {
   const f = $('accesso'), err = $('errAccesso');
   $('accTesto').textContent = n ? `Da questo dispositivo hai aggiunto ${quanti}. Con un account li ritrovi anche altrove e non li perdi se cancelli i dati del browser.` : 'Per aggiungere pezzi non serve un account. Ti serve solo se vuoi ritrovare i tuoi anche su un altro dispositivo.';
+  const manca = daCompletare(); $('bCompleta').hidden = !manca.length; $('bCompleta').textContent = testoCompleta(manca.length); $('bCompleta').onclick = () => { $('dAccesso').close(); completa(manca); };
   $('bMiei').hidden = !n; err.hidden = true; f.password.value = ''; $('dAccesso').showModal();
   const prova = async fa => {
     err.hidden = true; f.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -295,11 +299,11 @@ function suggerisciCrew() {
   u.querySelectorAll('button').forEach((b, n) => { b.onclick = () => { const x = crewCampo([...crewDi(t.slice(0, k)), v[n]].join(',') + ','); i.value = x.includes(',') && !x.endsWith(',') ? `${x}, ` : `${x} `; i.focus(); suggerisciCrew(); }; });
 }
 $('modulo').crew.addEventListener('input', suggerisciCrew);
-function apriModulo({ punto, muro: m, pezzo }) {
+function apriModulo({ punto, muro: m, pezzo, coda }) {
   const f = $('modulo'), w = m && tutti.find(x => x.id === m);
-  f.reset(); bozza = { id: pezzo?.id, punto: w && !pezzo ? { lat: w.lat, lng: w.lng } : punto, muro: m, foto: null };
-  $('modTitolo').textContent = pezzo ? 'Modifica il pezzo' : w ? 'Altro pezzo sullo stesso muro' : 'Nuovo pezzo';
-  $('lFoto').hidden = !!pezzo; $('soloNuovo').hidden = !!pezzo; $('antep').hidden = true; $('tFoto').textContent = 'Scatta o scegli la foto'; $('altrove').hidden = $('errModulo').hidden = true;
+  f.reset(); bozza = { id: pezzo?.id, punto: w && !pezzo ? { lat: w.lat, lng: w.lng } : punto, muro: m, foto: null, coda };
+  $('modTitolo').textContent = coda ? `Pezzo ${coda.k + 1} di ${coda.ids.length}` : pezzo ? 'Modifica il pezzo' : w ? 'Altro pezzo sullo stesso muro' : 'Nuovo pezzo';
+  $('lFoto').hidden = !!pezzo; $('soloNuovo').hidden = !!pezzo; $('antep').hidden = true; $('tFoto').textContent = 'Scatta una foto o scegline una o più'; $('altrove').hidden = $('errModulo').hidden = true;
   f.tipo.value = pezzo?.tipo || 'pezzo'; f.scattata.value = perCampo(pezzo?.scattata || Date.now()); f.scattata.max = perCampo(Date.now());
   if (pezzo) for (const k of ['tag', 'crew', 'anno', 'note']) f[k].value = pezzo[k] ?? '';
   else f.firma.value = mem.leggi('firma') || '';
@@ -310,12 +314,87 @@ function apriModulo({ punto, muro: m, pezzo }) {
   const qui = bozza.punto, acc = !pezzo && conMurate && tutti.flatMap(x => x.pezzi.filter(p => !p.buff)).map(p => ({ p, m: distanza(p, qui) }))
     .filter(x => x.m <= 60 && (!murataDi(x.p.id) || puoMurata(murataDi(x.p.id)))).sort((a, b) => a.m - b.m)[0];
   $('lAccanto').hidden = !acc; if (acc) { bozza.accanto = acc.p.id; $('tAccanto').textContent = `È accanto a ${nome(acc.p)}, sulla stessa murata`; }
-  $('dModulo').showModal();
+  $('lotto').hidden = $('lInsieme').hidden = true; $('lTag').hidden = $('lData').hidden = false; $('passi').hidden = !coda;
+  $('modFoto').hidden = !pezzo; if (pezzo) { $('modFoto').src = D.immagine('foto', pezzo.id); $('modFoto').alt = `Foto di ${nome(pezzo)}`; } else $('modFoto').removeAttribute('src');
+  $('bSalva').textContent = testoSalva();
+  if (!$('dModulo').open) $('dModulo').showModal();
+  $('dModulo').scrollTop = 0;
 }
+const testoSalva = () => bozza?.lotto ? `Carica ${bozza.lotto.length} foto` : bozza?.coda && bozza.coda.k < bozza.coda.ids.length - 1 ? 'Salva e vai al prossimo' : 'Salva';
+/** Un pezzo dopo l'altro, per scrivere le tag con calma. */
+function completa(ids, k = 0) {
+  while (k < ids.length && !pezzi[ids[k]]) k++;
+  if (k >= ids.length) { bozza = null; $('dModulo').close(); ricarica(); return avviso('Finito. Per ritagliare le foto apri la murata e premi «Modifica la murata».', 8000); }
+  const p = { ...pezzi[ids[k]], id: ids[k] }; apriModulo({ pezzo: p, muro: p.muro, coda: { ids, k } });
+}
+$('bSalta').onclick = () => completa(bozza.coda.ids, bozza.coda.k + 1);
+$('bIllegg').onclick = () => { mem.scrivi('illeggibili', [...new Set([...(mem.leggi('illeggibili') || []), bozza.id])]); completa(bozza.coda.ids, bozza.coda.k + 1); };
+
+/* ---------- più foto insieme ---------- */
+const MAX_LOTTO = 20; // quanti ne stanno in una murata
+async function aggiungiAlLotto(file) {
+  const b = bozza, v = b.lotto ||= [], troppe = v.length + file.length - MAX_LOTTO, rotte = [];
+  b.foto = null; $('antep').hidden = $('altrove').hidden = $('lTag').hidden = $('lData').hidden = $('lCopre').hidden = true; $('modulo').copre.checked = false;
+  if (!b.scelto) { b.scelto = true; $('lInsieme').hidden = !conMurate; $('modulo').insieme.checked = conMurate; }
+  $('modTitolo').textContent = 'Più foto insieme'; $('bSalva').disabled = true;
+  for (const [i, f] of file.slice(0, MAX_LOTTO - v.length).entries()) {
+    $('tFoto').textContent = `Leggo la foto ${i + 1} di ${Math.min(file.length, file.length - Math.max(0, troppe))}…`;
+    try { const a = await anteprima(f); if (b !== bozza) return; v.push({ file: f, id: nuovoId(), tag: '', ...a }); } catch { rotte.push(f.name); }
+    if (b !== bozza) return;
+  }
+  v.sort((x, y) => (x.data || Infinity) - (y.data || Infinity) || 0); // nell'ordine in cui sono state scattate
+  disegnaLotto();
+  if (rotte.length || troppe > 0) errore([troppe > 0 && `Al massimo ${MAX_LOTTO} foto alla volta: le altre ${troppe} vanno caricate dopo.`, rotte.length && `Non si aprono: ${rotte.join(', ')}.`].filter(Boolean).join(' '));
+}
+function disegnaLotto() {
+  const v = bozza.lotto, d = $('lotto'); d.hidden = false;
+  d.innerHTML = `<p>Scrivi le tag che sai: le altre le aggiungi dopo, da «I miei». Crew, tipo, anno e note qui sotto valgono per tutte.</p><ul>${v.map((x, i) => `<li><span></span><label><small>Tag della foto ${i + 1}</small><input data-i="${i}" maxlength="60" list="elTag" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(x.tag)}"></label><button type="button" data-no="${i}" aria-label="Togli la foto ${i + 1}">✕</button></li>`).join('')}</ul>`;
+  d.querySelectorAll('li>span').forEach((e, i) => e.append(v[i].tela));
+  $('tFoto').textContent = v.length ? 'Aggiungi altre foto' : 'Scatta una foto o scegline una o più'; $('bSalva').disabled = !v.length; $('bSalva').textContent = testoSalva();
+}
+$('lotto').oninput = e => { bozza.lotto[e.target.dataset.i].tag = e.target.value; };
+$('lotto').onclick = e => { const b = e.target.closest('[data-no]'); if (!b) return; const [x] = bozza.lotto.splice(+b.dataset.no, 1); if (x.fatto) D.buttaFoto(x.id); disegnaLotto(); };
+/** Carica le foto una alla volta, poi salva tutte le schede insieme. Dopo un errore si riprende da dove era rimasto. */
+async function salvaLotto(b, comuni, f) {
+  const v = b.lotto, insieme = f.insieme.checked, w = b.muro && tutti.find(x => x.id === b.muro), rotte = [];
+  const sveglio = await navigator.wakeLock?.request('screen').catch(() => null); // lo schermo spento fermerebbe il caricamento
+  try {
+    for (const [i, x] of v.entries()) {
+      if (x.fatto) continue;
+      $('bSalva').textContent = `Carico ${i + 1} di ${v.length}…`;
+      let r; try { r = await prepara(x.file); } catch { rotte.push(x); continue; }
+      if (b !== bozza) return null;
+      await D.caricaFoto(x.id, r); x.fatto = true;
+      if (b !== bozza) { D.buttaFoto(x.id); return null; }
+    }
+  } catch (e) { throw new Error(`${e.message} Premi «Carica» per riprendere da dove era rimasto.`); }
+  finally { sveglio?.release().catch(() => null); }
+  const buone = v.filter(x => x.fatto); if (!buone.length) throw new Error('Nessuna di queste foto si può caricare.');
+  $('bSalva').textContent = 'Salvo…';
+  const qui = w ? { via: w.via, citta: w.citta } : b.qui ||= await D.indirizzo(b.punto), m0 = b.muro || (b.m0 ||= nuovoId()), schede = {};
+  for (const x of buone) {
+    // il punto scritto nella foto è più preciso; nella stessa murata però deve essere lì vicino, se no è sbagliato
+    const suo = !b.muro && x.punto && (!insieme || distanza(x.punto, b.punto) <= 150) ? { lat: +x.punto.lat.toFixed(6), lng: +x.punto.lng.toFixed(6) } : null;
+    const dove = suo && distanza(suo, b.punto) > 60 ? x.dove ||= await D.indirizzo(suo) : qui;
+    schede[x.id] = { ...comuni, tag: x.tag.trim() || null, scattata: x.data || Date.now(), ...(suo || b.punto), muro: b.muro || (insieme && !suo ? m0 : x.muro ||= nuovoId()), via: dove.via || null, citta: dove.citta || null, firma: f.firma.value.trim() || null };
+  }
+  if (b !== bozza) return null;
+  await D.aggiungiSchede(schede); b.salvato = true;
+  const ids = buone.map(x => x.id), acc = f.accanto.checked && pezzi[b.accanto] && b.accanto, mia = acc && murataDi(acc);
+  let nota = rotte.length ? `${rotte.length === 1 ? 'Una foto non si è aperta' : `${rotte.length} foto non si sono aperte`}. ` : '';
+  if (insieme || acc) {
+    const tutte = [...(mia ? mia.pezzi : acc ? [acc] : []), ...(insieme ? ids : ids.slice(0, 1))];
+    if (tutte.length > 20) nota += 'La murata avrebbe più di 20 pezzi: queste foto sono rimaste separate. ';
+    else if (tutte.length > 1) await D.salvaMurata(mia?.id || ids[0], tutte, mia?.uid, Object.fromEntries(Object.entries(mia?.tagli || {}).map(([k, t]) => [k, inTesto(t)]))).catch(() => { nota += 'La murata non si è salvata: uniscile dalla scheda di un pezzo. '; });
+  }
+  return { ids, nota };
+}
+$('dModulo').addEventListener('close', () => { const b = bozza; if ($('dModulo').open || !b?.lotto) return; bozza = null; if (!b.salvato) b.lotto.forEach(x => { if (x.fatto) D.buttaFoto(x.id); }); });
 // lo stesso pezzo non può essere sia coperto sia di fianco
 for (const [a, b] of [['copre', 'accanto'], ['accanto', 'copre']]) $('modulo')[a].addEventListener('change', e => { if (e.target.checked && bozza?.sotto === bozza?.accanto) $('modulo')[b].checked = false; });
 $('iFoto').onchange = async () => {
-  const file = $('iFoto').files[0], b = bozza; if (!file) return;
+  const scelte = [...$('iFoto').files], file = scelte[0], b = bozza; if (!file) return;
+  if (b.lotto || scelte.length > 1) { $('errModulo').hidden = true; await aggiungiAlLotto(scelte); $('iFoto').value = ''; return; }
   $('tFoto').textContent = 'Preparo la foto…'; $('bSalva').disabled = true; $('errModulo').hidden = true;
   try {
     const r = await prepara(file); if (b !== bozza) return;
@@ -330,18 +409,32 @@ $('iFoto').onchange = async () => {
   finally { $('bSalva').disabled = false; $('iFoto').value = ''; }
 };
 function errore(t) { const e = $('errModulo'); e.textContent = t; e.hidden = false; e.scrollIntoView({ block: 'nearest' }); }
-$('dModulo').addEventListener('cancel', e => { if (bozza?.foto && !confirm('Chiudere senza salvare il pezzo?')) e.preventDefault(); });
+const resta = () => (bozza?.foto || bozza?.lotto?.length) && !confirm(bozza.lotto ? 'Chiudere senza salvare queste foto?' : 'Chiudere senza salvare il pezzo?');
+$('dModulo').addEventListener('cancel', e => { if (resta()) e.preventDefault(); });
+$('dModulo').addEventListener('click', e => { if (e.target.closest('[data-chiudi]') && resta()) e.stopPropagation(); });
 $('modulo').onsubmit = async e => {
   e.preventDefault();
   const f = $('modulo'), b = bozza, anno = f.anno.value.trim(), ora = new Date().getFullYear(), t = k => f[k].value.trim();
-  if (!b.id && !b.foto) return errore('Manca la foto.');
+  if (!b.id && !b.foto && !b.lotto?.length) return errore('Manca la foto.');
   if (anno && !(/^\d{4}$/.test(anno) && +anno >= 1960 && +anno <= ora)) return errore(`L’anno va scritto con quattro cifre, dal 1960 al ${ora}.`);
   if (crewTesto(t('crew')).length > 60) return errore('Troppe crew: il massimo è 60 caratteri in tutto.');
   const campi = { tag: t('tag') || null, crew: crewTesto(t('crew')) || null, tipo: f.tipo.value, anno: anno ? +anno : null, note: t('note') || null, scattata: Math.min(+new Date(f.scattata.value) || Date.now(), Date.now()) };
   const s = $('bSalva'); s.disabled = true; s.textContent = 'Salvo…'; $('errModulo').hidden = true;
   try {
+    if (b.lotto) {
+      const bl = $('modulo').querySelectorAll('input,select,textarea,#lotto button'); bl.forEach(x => { x.disabled = true; });
+      let r; try { mem.scrivi('firma', t('firma')); const { tag, scattata, ...comuni } = campi; r = await salvaLotto(b, comuni, f); } finally { bl.forEach(x => { x.disabled = false; }); }
+      if (!r) return;
+      bozza = null; $('dModulo').close(); await ricarica();
+      const p = pezzi[r.ids[0]], senza = r.ids.filter(i => pezzi[i] && !pezzi[i].tag); if (!p) return;
+      mappa.setView([p.lat, p.lng], Math.max(mappa.getZoom(), 17));
+      const k = await chiedi(`<h2>${r.ids.length === 1 ? '1 pezzo aggiunto' : `${r.ids.length} pezzi aggiunti`}</h2><p>${esc(r.nota)}${senza.length ? `${senza.length === 1 ? 'Uno è' : `${senza.length} sono`} senza tag: puoi completarli adesso o più tardi, da «I miei».` : 'Sono già sulla mappa.'}</p>`, senza.length ? [['', 'Più tardi'], ['si', 'Completa adesso', 'forte']] : [['', 'Chiudi', 'forte']]);
+      return k ? completa(senza) : apri(p.muro, r.ids[0]);
+    }
     let id = b.id, m = b.muro;
     if (id) await D.modifica(id, campi);
+    if (b.coda) { for (const [c, x] of Object.entries(campi)) if (x === null) delete pezzi[id][c]; else pezzi[id][c] = x; return completa(b.coda.ids, b.coda.k + 1); }
+    if (id) { /* già salvato */ }
     else {
       const w = m && tutti.find(x => x.id === m), dove = w ? { via: w.via, citta: w.citta } : await D.indirizzo(b.punto);
       id = b.foto.id; m = b.muro ||= nuovoId(); mem.scrivi('firma', t('firma'));
@@ -350,7 +443,7 @@ $('modulo').onsubmit = async e => {
     bozza = null; $('dModulo').close(); await ricarica(); avviso(b.id ? 'Modifiche salvate.' : 'Pezzo aggiunto alla mappa.');
     if (pezzi[id]) { mappa.setView([pezzi[id].lat, pezzi[id].lng], Math.max(mappa.getZoom(), 17)); apri(pezzi[id].muro, id); if (!b.id && f.accanto.checked && pezzi[b.accanto]) apriMurata(id, b.accanto); }
   } catch (x) { errore(x.negato ? 'Non salvato: il database ha rifiutato il pezzo. Se ne hai appena aggiunto un altro, aspetta dieci secondi e riprova.' : `Non salvato. ${x.message}`); }
-  finally { s.disabled = false; s.textContent = 'Salva'; }
+  finally { s.disabled = false; s.textContent = testoSalva(); }
 };
 
 /* ---------- scheda del muro ---------- */

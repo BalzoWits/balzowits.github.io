@@ -2,7 +2,7 @@
 // Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
 // L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
-import { firebaseConfig, ARCHIVIO } from './config.js?v=9';
+import { firebaseConfig, ARCHIVIO } from './config.js?v=10';
 const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
@@ -94,14 +94,18 @@ export const spazio = () => archivio('GET', 'stato');
 
 /** Prima le foto, poi la scheda: se la scheda non passa si può riprovare con lo stesso id senza ricaricare le foto.
     `copre` = id dei pezzi che non si vedono più. */
-export async function aggiungi(id, scheda, { mini, foto, grande }, copre = []) {
+export async function aggiungi(id, scheda, foto, copre = []) { await caricaFoto(id, foto); return aggiungiSchede({ [id]: scheda }, copre); }
+export async function caricaFoto(id, { mini, foto, grande }) {
   await identita();
-  await archivio('PUT', id, new Blob([mini, foto, grande]), { 'X-Pesi': [mini, foto, grande].map(b => b.size).join() });
-  return chiama('PATCH', '', {
-    [`pezzi/${id}`]: { ...scheda, uid: utente.uid, creato: ORA }, [`ritmo/${utente.uid}`]: ORA,
-    ...Object.fromEntries(copre.map(c => [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }])),
-  }, true);
+  return archivio('PUT', id, new Blob([mini, foto, grande]), { 'X-Pesi': [mini, foto, grande].map(b => b.size).join() });
 }
+/** Più schede in una richiesta sola: le regole chiedono dieci secondi fra una richiesta e l'altra. */
+export const aggiungiSchede = (schede, copre = []) => chiama('PATCH', '', {
+  ...Object.fromEntries(Object.entries(schede).map(([id, s]) => [`pezzi/${id}`, { ...s, uid: utente.uid, creato: ORA }])), [`ritmo/${utente.uid}`]: ORA,
+  ...Object.fromEntries(copre.map(c => [`pezzi/${c}/buff`, { come: 'coperto', il: ORA, uid: utente.uid }])),
+}, true);
+/** Foto caricate e mai salvate in una scheda. */
+export const buttaFoto = id => archivio('DELETE', id).catch(() => null);
 /** campi vuoti = null, così vengono tolti */
 export const modifica = (id, campi) => chiama('PATCH', `pezzi/${id}`, campi, true);
 export const segnaBuff = async (id, come) => { await identita(); return chiama('PUT', `pezzi/${id}/buff`, come ? { come, il: ORA, uid: utente.uid } : null, true); };
@@ -124,7 +128,7 @@ export async function indirizzo({ lat, lng }) {
   try { const p = (await prendi(`${PHO}reverse?lat=${lat}&lon=${lng}`)).features?.[0]?.properties || {}; return taglia(p.street || p.name, p.city || p.town || p.village); } catch { return taglia(); }
 }
 let elenco;
-export const luoghi = () => elenco ||= prendi('luoghi.json?v=9').catch(() => { elenco = null; return []; });
+export const luoghi = () => elenco ||= prendi('luoghi.json?v=10').catch(() => { elenco = null; return []; });
 const photon = async (q, { lat, lng }, ferma) => {
   const visti = new Set();
   return (await prendi(`${PHO}api/?limit=6&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&q=${encodeURIComponent(q)}`, ferma)).features.map(({ properties: p, geometry: g }) => {

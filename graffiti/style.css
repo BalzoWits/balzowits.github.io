@@ -106,3 +106,6 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}dt{color:va
 .taglio button{position:absolute;width:44px;height:44px;min-height:0;padding:0;border:0;background:none;transform:translate(-50%,-50%);left:50%;top:50%;touch-action:none}
 .taglio button::after{content:'';position:absolute;inset:13px;background:#fff;border:3px solid var(--acc);border-radius:3px}
 .taglio .x0{left:0}.taglio .x1{left:100%}.taglio .y0{top:0}.taglio .y1{top:100%}.taglio .x0.y0,.taglio .x1.y1{cursor:nwse-resize}.taglio .x1.y0,.taglio .x0.y1{cursor:nesw-resize}
+#modFoto{width:100%;max-height:38dvh;object-fit:contain;background:#0c0d0e;border-radius:6px}#modFoto[hidden],#modulo [hidden]{display:none}
+#lotto{display:grid;gap:12px}#lotto ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}#lotto li{display:grid;grid-template-columns:72px 1fr 44px;gap:10px;align-items:end}#lotto canvas{width:72px;height:72px;border-radius:5px;display:block}#lotto li button{padding:0}#lotto li label{min-width:0}
+#lFoto:has(~#lotto:not([hidden])){min-height:56px}

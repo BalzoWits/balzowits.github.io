@@ -31,6 +31,10 @@ test('regole', { skip: !acceso && 'emulatore spento' }, async () => {
   await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna', { strano: 1 }), a);
   await no('PATCH', 'graffiti', nuovo('pezzo000000000000002', 'anna', { lat: 200 }), a);
 
+  await libera('anna'); // più pezzi in una richiesta sola, e nessuno a nome di altri
+  const due = nuovo('pezzo000000000000011', 'anna', {}, { 'pezzi/pezzo000000000000012': nuovo('x', 'anna')['pezzi/x'] });
+  await no('PATCH', 'graffiti', { ...due, 'pezzi/pezzo000000000000013': nuovo('x', 'carlo')['pezzi/x'] }, a); await ok('PATCH', 'graffiti', due, a);
+
   // tutti leggono, nessuno vede email o dati privati
   await ok('GET', 'graffiti/pezzi'); await no('GET', 'graffiti'); await no('GET', 'users/anna');
   // altri: solo il segno di buffato

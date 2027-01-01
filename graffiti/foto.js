@@ -14,12 +14,23 @@ function disegna(img, w, h, sx, sy, sw, sh) {
   return c;
 }
 
+/** Data e punto scritti nella foto, se ci sono. */
+async function nascosti(file) {
+  const [exif, gps] = await Promise.all([exifr.parse(file, { exif: true, gps: false }).catch(() => null), exifr.gps(file).catch(() => null)]);
+  const d = exif?.DateTimeOriginal || exif?.CreateDate;
+  return {
+    data: d instanceof Date && !isNaN(d) && +d <= Date.now() ? +d : null,
+    punto: gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && (gps.latitude || gps.longitude) ? { lat: gps.latitude, lng: gps.longitude } : null,
+  };
+}
+/** Solo miniatura, data e punto: per l'elenco di più foto, che si preparano una alla volta al momento di caricarle. */
+export async function anteprima(file) {
+  const [{ img, url }, n] = await Promise.all([carica(file), nascosti(file)]), W = img.naturalWidth, H = img.naturalHeight, q = Math.min(W, H);
+  const tela = disegna(img, 160, 160, (W - q) / 2, (H - q) / 2, q, q); URL.revokeObjectURL(url);
+  return { tela, ...n };
+}
 export async function prepara(file) {
-  const [{ img, url }, exif, gps] = await Promise.all([
-    carica(file),
-    exifr.parse(file, { exif: true, gps: false }).catch(() => null),
-    exifr.gps(file).catch(() => null),
-  ]);
+  const [{ img, url }, n] = await Promise.all([carica(file), nascosti(file)]);
   const W = img.naturalWidth, H = img.naturalHeight, q = Math.min(W, H);
   const jpeg = (c, qualita) => new Promise((ok, no) => c.toBlob(b => { c.width = c.height = 0; b ? ok(b) : no(new Error('Non riesco a preparare questa foto: forse è troppo grande.')); }, 'image/jpeg', qualita));
   const scala = (k, qualita) => jpeg(disegna(img, Math.round(W * k), Math.round(H * k), 0, 0, W, H), qualita);
@@ -30,8 +41,5 @@ export async function prepara(file) {
   const foto = await scala(Math.min(1, 1400 / Math.max(W, H)), .82);
   const mini = await jpeg(disegna(img, 240, 240, (W - q) / 2, (H - q) / 2, q, q), .7);
   URL.revokeObjectURL(url);
-  const d = exif?.DateTimeOriginal || exif?.CreateDate;
-  const data = d instanceof Date && !isNaN(d) && +d <= Date.now() ? +d : null;
-  const punto = gps && Number.isFinite(gps.latitude) && Number.isFinite(gps.longitude) && (gps.latitude || gps.longitude) ? { lat: gps.latitude, lng: gps.longitude } : null;
-  return { foto, mini, grande, data, punto };
+  return { foto, mini, grande, ...n };
 }
