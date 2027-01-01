@@ -1,0 +1,360 @@
+import * as D from './dati.js?v=1';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=1';
+import { prepara } from './foto.js?v=1';
+
+const $ = id => document.getElementById(id), L = window.L;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const mem = { leggi: k => { try { return JSON.parse(localStorage.getItem('graffiti.' + k)); } catch { return null; } }, scrivi: (k, v) => { try { localStorage.setItem('graffiti.' + k, JSON.stringify(v)); } catch { /* pieno o vietato */ } } };
+const giorno = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
+const giornoOra = t => new Date(t).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const nome = p => p.tag || p.crew || 'Tag non letta';
+const luogo = w => [w.via, w.citta].filter(Boolean).join(', ');
+const COME = { buffato: 'Buffato', coperto: 'Coperto da un altro pezzo' };
+
+const filtro = { testo: '', stato: '', tipo: '', anno: '', miei: '' };
+let pezzi = {}, tutti = [], visti = [], caricati = 0, io = null, attivo = false;
+
+let tAvviso;
+function avviso(t, ms = 5000) { const a = $('avviso'); a.textContent = t; a.hidden = !t; clearTimeout(tAvviso); if (t && ms) tAvviso = setTimeout(() => { a.hidden = true; }, ms); }
+
+/* ---------- immagini: caricate solo quando si vedono ---------- */
+const occhio = new IntersectionObserver(v => v.forEach(e => { if (e.isIntersecting) { occhio.unobserve(e.target); metti(e.target); } }), { rootMargin: '200px' });
+function metti(img) { D.immagine(img.dataset.t, img.dataset.id).then(u => { img.src = u; }, () => { img.alt = 'Foto non caricata'; }); }
+const mini = p => `<span class="im${p.buff ? ' via' : ''}"><img data-t="mini" data-id="${esc(p.id)}" alt=""></span>`;
+const osserva = el => el.querySelectorAll('img[data-id]:not([src])').forEach(i => occhio.observe(i));
+
+/* ---------- mappa ---------- */
+const vista = mem.leggi('vista');
+const mappa = L.map('mappa', { zoomControl: false, maxZoom: 20, minZoom: 3, worldCopyJump: true }).setView(vista?.c || [42.6, 12.5], vista?.z || 6);
+L.control.zoom({ position: 'topright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Riduci' }).addTo(mappa);
+mappa.attributionControl.setPrefix(false).setPosition('bottomleft');
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mappa);
+const gruppo = L.markerClusterGroup({
+  maxClusterRadius: 56, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
+  iconCreateFunction: c => L.divIcon({ className: 'grappolo', html: String(c.getChildCount()), iconSize: [46, 46] }),
+}).addTo(mappa);
+const spillo = w => L.marker([w.lat, w.lng], {
+  title: [nome(w.mostra), luogo(w)].filter(Boolean).join(', '), alt: nome(w.mostra),
+  icon: L.divIcon({ className: 'spillo', iconSize: [58, 58], iconAnchor: [29, 65], html: mini(w.mostra) + (w.pezzi.length > 1 ? `<span class="n">${w.pezzi.length}</span>` : '') }),
+}).on('add', e => { const i = e.target.getElement()?.querySelector('img:not([src])'); if (i) metti(i); }).on('click', () => apri(w.id, w.mostra.id));
+mappa.on('moveend', () => { mem.scrivi('vista', { c: mappa.getCenter(), z: mappa.getZoom() }); if (posa) aggiornaPosa(); else disegnaGalleria(); });
+
+/* ---------- elenco ---------- */
+async function ricarica() {
+  try {
+    pezzi = await D.leggi() || {}; caricati = Date.now(); attivo = true;
+    tutti = muri(pezzi); ridisegna();
+  } catch (e) {
+    $('conta').textContent = e.negato ? 'La mappa non è ancora attiva: nel database mancano le regole di questo sito.' : e.message;
+    avviso($('conta').textContent, 0);
+  }
+}
+function ridisegna() {
+  visti = filtra(tutti, filtro);
+  gruppo.clearLayers(); gruppo.addLayers(visti.map(spillo));
+  disegnaGalleria();
+  const elenco = k => [...new Set(Object.values(pezzi).map(p => p[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}">`).join('');
+  $('elTag').innerHTML = elenco('tag'); $('elCrew').innerHTML = elenco('crew');
+  $('bFiltri').classList.toggle('attivo', !!(filtro.stato || filtro.tipo || filtro.anno || filtro.miei));
+}
+const scheda = (p, w) => `<button type="button" class="pz" data-m="${esc(w.id)}" data-p="${esc(p.id)}">${mini(p)}<b>${esc(nome(p))}</b><small>${esc([p.anno, w.via || w.citta].filter(Boolean).join(', ') || TIPI[p.tipo])}</small></button>`;
+function disegnaGalleria() {
+  if (!attivo) return;
+  const b = mappa.getBounds(), qui = visti.filter(w => b.contains([w.lat, w.lng]));
+  const v = qui.flatMap(w => w.buoni.map(p => [p, w])).sort((x, y) => y[0].creato - x[0].creato);
+  const n = v.length, tot = visti.reduce((s, w) => s + w.buoni.length, 0), cerca = Object.values(filtro).some(Boolean);
+  $('conta').textContent = n ? `${n} ${n === 1 ? 'pezzo' : 'pezzi'} in questa zona${n > 120 ? ', qui gli ultimi 120' : ''}`
+    : tot ? `Qui non c’è niente. ${tot === 1 ? 'C’è 1 pezzo' : `Ci sono ${tot} pezzi`} in altre zone.` : cerca ? 'Nessun pezzo corrisponde alla ricerca.' : 'La mappa è vuota. Aggiungi il primo pezzo.';
+  $('griglia').innerHTML = v.slice(0, 120).map(x => scheda(...x)).join('') + (!n && tot ? '<button type="button" id="bTutti">Mostrali sulla mappa</button>' : '');
+  osserva($('griglia'));
+}
+const inquadra = () => { if (visti.length) mappa.fitBounds(L.latLngBounds(visti.map(w => [w.lat, w.lng])), { padding: [60, 60], maxZoom: 17 }); };
+$('griglia').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.id === 'bTutti') inquadra(); else apri(b.dataset.m, b.dataset.p); });
+function mostraVista(v) { document.body.dataset.vista = v; $('viste').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); }
+$('viste').addEventListener('click', e => { if (e.target.dataset.v) mostraVista(e.target.dataset.v); });
+
+/* ---------- ricerca e filtri ---------- */
+let tq;
+$('q').addEventListener('input', () => { clearTimeout(tq); if (!posa) tq = setTimeout(() => { filtro.testo = $('q').value; ridisegna(); }, 250); });
+$('cerca').addEventListener('submit', async e => {
+  e.preventDefault(); clearTimeout(tq); $('q').blur();
+  const q = $('q').value.trim(); if (!q) return;
+  if (!posa) { filtro.testo = q; ridisegna(); if (visti.length) return inquadra(); }
+  try {
+    const l = await D.cercaLuogo(q);
+    if (!l) return avviso(posa ? 'Luogo non trovato.' : 'Nessun pezzo e nessun luogo con questo nome.');
+    if (!posa) { filtro.testo = ''; $('q').value = ''; ridisegna(); } else posa.mossa = true;
+    mappa.fitBounds(l.limiti, { maxZoom: 18 });
+  } catch { avviso('La ricerca dei luoghi non risponde. Riprova tra poco.'); }
+});
+const opzioni = (v, primo) => (primo ? `<option value="">${primo}</option>` : '') + v.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
+$('modulo').tipo.innerHTML = opzioni(Object.entries(TIPI)); $('filtri').tipo.innerHTML = opzioni(Object.entries(TIPI), 'Tutti');
+$('bFiltri').onclick = () => {
+  const f = $('filtri'), anni = [...new Set(Object.values(pezzi).map(annoDi))].sort((a, b) => b - a);
+  f.anno.innerHTML = opzioni(anni.map(a => [a, a]), 'Tutti');
+  f.stato.value = filtro.stato; f.tipo.value = filtro.tipo; f.anno.value = filtro.anno; f.miei.checked = !!filtro.miei; $('lMiei').hidden = !io;
+  $('dFiltri').showModal();
+};
+$('filtri').onsubmit = () => { const f = $('filtri'); Object.assign(filtro, { stato: f.stato.value, tipo: f.tipo.value, anno: f.anno.value, miei: f.miei.checked && io ? io.uid : '' }); ridisegna(); };
+$('bAzzera').onclick = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', miei: '' }); $('q').value = ''; $('dFiltri').close(); ridisegna(); };
+
+/* ---------- finestre ---------- */
+document.addEventListener('click', e => { const c = e.target.closest('[data-chiudi]'); if (c) c.closest('dialog').close(); });
+for (const d of document.querySelectorAll('dialog')) d.addEventListener('click', e => { if (e.target === d && d.id !== 'dModulo') { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+/** Domanda con pulsanti: restituisce la chiave scelta o null. */
+function chiedi(html, pulsanti) {
+  const d = $('dPiccolo');
+  d.innerHTML = `<div>${html}<p class="errore" role="alert" hidden></p><div class="azioni">${pulsanti.map(([k, t, c]) => `<button type="button" data-k="${k}" class="${c || ''}">${esc(t)}</button>`).join('')}</div></div>`;
+  d.showModal();
+  return new Promise(ok => {
+    d.onclose = () => { if (!d.open) ok(null); }; // la chiusura della finestrella di prima arriva in ritardo
+    d.querySelectorAll('[data-k]').forEach(b => { b.onclick = () => { const v = b.dataset.k; d.onclose = null; const t = d.querySelector('textarea')?.value; d.close(); ok(v ? (t === undefined ? v : { k: v, t }) : null); }; });
+  });
+}
+
+/* ---------- accesso ---------- */
+const errAccesso = e => avviso(/unauthorized-domain/.test(e.code) ? 'Questo indirizzo non è autorizzato per l’accesso Google.' : /^auth\//.test(e.code || '') ? 'Accesso non riuscito. Riprova.' : e.message);
+const accendi = () => D.avviaAccesso(u => { io = u; $('bIo').textContent = u ? 'Account' : 'Accedi'; if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
+async function serveAccesso(perche) {
+  if (io) return true;
+  await accendi();
+  if (io) return true;
+  const k = await chiedi(`<h2>Serve un account Google</h2><p>${esc(perche)} Il tuo nome e la tua email non vengono mostrati a nessuno.</p>`, [['', 'Non ora'], ['si', 'Accedi con Google', 'forte']]);
+  if (!k) return false;
+  try {
+    if (!await D.entra()) return false;
+    for (let i = 0; !io && i < 50; i++) await new Promise(r => setTimeout(r, 60));
+    return !!io;
+  } catch (e) { errAccesso(e); return false; }
+}
+$('bIo').onclick = async () => {
+  if (!io) return void serveAccesso('Serve per aggiungere i pezzi e segnare quelli che non ci sono più. Per guardare la mappa non occorre.');
+  const miei = Object.values(pezzi).filter(p => p.uid === io.uid).length;
+  let segn = '';
+  if (io.admin) {
+    const s = await D.segnalazioni().catch(() => null) || {};
+    segn = `<h3>Segnalazioni</h3>` + (Object.entries(s).map(([id, v]) => `<div class="segn">${Object.values(v).map(x => `<p>${esc(x.testo)}</p>`).join('')}<div class="azioni">${pezzi[id] ? `<button type="button" data-vedi="${esc(id)}">Vedi il pezzo</button>` : ''}<button type="button" data-fatto="${esc(id)}">Archivia</button></div></div>`).join('') || '<p>Nessuna.</p>');
+  }
+  const d = $('dPiccolo');
+  const r = chiedi(`<h2>Il tuo account</h2><p>${esc(io.email)}<br><small>La vedi solo tu.</small></p><p>${miei === 1 ? 'Hai aggiunto 1 pezzo.' : `Hai aggiunto ${miei} pezzi.`}</p>${segn || `<p><small>Codice account: <code>${esc(io.uid)}</code></small></p>`}`, [['esci', 'Esci'], ['', 'Chiudi', 'forte']]);
+  d.querySelectorAll('[data-vedi]').forEach(b => { b.onclick = () => { d.close(); apri(pezzi[b.dataset.vedi].muro, b.dataset.vedi); }; });
+  d.querySelectorAll('[data-fatto]').forEach(b => { b.onclick = () => D.chiudiSegnalazione(b.dataset.fatto).then(() => b.closest('.segn').remove(), e => avviso(e.message)); });
+  if (await r === 'esci') D.esci();
+};
+
+/* ---------- posizione ---------- */
+let gps = null, segnoGps = null, guardia = null;
+function trovami() {
+  return new Promise((ok, no) => {
+    if (!navigator.geolocation) return no(new Error('Questo browser non dà la posizione.'));
+    navigator.geolocation.getCurrentPosition(p => ok(ricevi(p)), e => no(new Error(e.code === 1 ? 'La posizione è bloccata: consentila nelle impostazioni del browser.' : 'Non riesco a trovare la posizione.')), { enableHighAccuracy: true, timeout: 12000, maximumAge: 5000 });
+  });
+}
+function ricevi({ coords: c }) {
+  gps = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
+  segnoGps ||= L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: -500, icon: L.divIcon({ className: 'iosono', iconSize: [18, 18] }) }).addTo(mappa);
+  segnoGps.setLatLng(gps);
+  return gps;
+}
+$('bQui').onclick = async () => { try { const g = await trovami(); if (posa) posa.mossa = false; mappa.setView(g, Math.max(mappa.getZoom(), posa ? 19 : 17)); } catch (e) { avviso(e.message); } };
+
+/** Scelta del punto: il segno resta al centro e si muove la mappa. fine({punto, muro}) */
+let posa = null;
+function scegliPunto({ titolo, partenza, vicino, fine, annulla }) {
+  posa = { fine, annulla, vicino, muro: null, mossa: !!partenza };
+  document.body.classList.add('inposa'); mappa.getContainer().classList.add('posa');
+  mostraVista('mappa'); $('posaTitolo').textContent = titolo; $('posa').hidden = false; $('mirino').hidden = false;
+  $('q').value = ''; $('q').placeholder = 'Cerca una via o una città';
+  aggiornaPosa(); misura();
+  if (partenza) mappa.setView(partenza, Math.max(mappa.getZoom(), 19), { animate: false });
+  else {
+    if (gps) mappa.setView(gps, 19, { animate: false });
+    // il GPS si affina nei primi secondi: il punto lo segue finché la mappa non viene spostata a mano
+    guardia = navigator.geolocation?.watchPosition(p => { const g = ricevi(p); if (posa && !posa.mossa) mappa.setView(g, 19, { animate: false }); if (posa) aggiornaPosa(); },
+      () => { if (posa && !gps) avviso('Posizione non disponibile: sposta la mappa o cerca la via.'); }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 15000 });
+  }
+}
+const misura = () => { document.body.style.setProperty('--hp', $('posa').offsetHeight + 'px'); const c = mappa.getCenter(); mappa.invalidateSize({ animate: false, pan: false }); mappa.setView(c, mappa.getZoom(), { animate: false }); };
+mappa.on('dragstart', () => { if (posa) posa.mossa = true; });
+function aggiornaPosa() {
+  const c = mappa.getCenter(), lontano = mappa.getZoom() < 16;
+  $('posaTesto').textContent = lontano ? 'Avvicinati con lo zoom per mettere il punto sul muro.'
+    : !posa.mossa && gps ? `Sei qui, con precisione di circa ${metri(gps.acc)}. Sposta la mappa per correggere il punto.` : 'Sposta la mappa finché il segno è sul muro.';
+  $('posaOk').disabled = lontano;
+  const v = posa.vicino && !lontano ? vicini(tutti, c).slice(0, 2) : [];
+  if (posa.muro && !v.some(w => w.id === posa.muro)) posa.muro = null;
+  const k = v.map(w => w.id).join();
+  if (k !== posa.k) {
+    posa.k = k;
+    $('posaVicini').innerHTML = v.map(w => `<button type="button" class="vic" data-m="${esc(w.id)}" aria-pressed="false">${mini(w.pezzi[0])}<span>È sullo stesso muro di ${esc(nome(w.pezzi[0]))}, a ${metri(w.dist)}</span></button>`).join('');
+    osserva($('posaVicini')); requestAnimationFrame(() => posa && misura());
+  }
+  $('posaVicini').querySelectorAll('.vic').forEach(b => b.setAttribute('aria-pressed', b.dataset.m === posa.muro));
+}
+$('posaVicini').onclick = e => { const b = e.target.closest('.vic'); if (b) { posa.muro = posa.muro === b.dataset.m ? null : b.dataset.m; aggiornaPosa(); } };
+function chiudiPosa() {
+  if (guardia != null) navigator.geolocation.clearWatch(guardia); guardia = null; posa = null;
+  document.body.classList.remove('inposa'); mappa.getContainer().classList.remove('posa');
+  $('posa').hidden = $('mirino').hidden = true; $('q').placeholder = 'Tag, crew, via o città'; $('q').value = filtro.testo;
+  mappa.invalidateSize({ pan: false }); disegnaGalleria();
+}
+$('posaNo').onclick = () => { const p = posa; chiudiPosa(); p.annulla?.(); };
+$('posaOk').onclick = () => { const p = posa, c = mappa.getCenter().wrap(); chiudiPosa(); p.fine({ punto: { lat: +c.lat.toFixed(6), lng: +c.lng.toFixed(6) }, muro: p.muro }); };
+
+/* ---------- nuovo pezzo e modifica ---------- */
+let bozza = null; // { id?, punto, muro, foto }
+const perCampo = t => { const d = new Date(t); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); };
+$('bNuovo').onclick = async () => {
+  if (!attivo) return avviso('La mappa non è ancora attiva.');
+  if (!await serveAccesso('Serve per aggiungere un pezzo.')) return;
+  scegliPunto({ titolo: 'Dov’è il muro?', vicino: true, fine: r => apriModulo(r) });
+};
+function apriModulo({ punto, muro: m, pezzo }) {
+  const f = $('modulo'), w = m && tutti.find(x => x.id === m);
+  f.reset(); bozza = { id: pezzo?.id, punto: w && !pezzo ? { lat: w.lat, lng: w.lng } : punto, muro: m, foto: null };
+  $('modTitolo').textContent = pezzo ? 'Modifica il pezzo' : w ? 'Altro pezzo sullo stesso muro' : 'Nuovo pezzo';
+  $('lFoto').hidden = !!pezzo; $('soloNuovo').hidden = !!pezzo; $('antep').hidden = true; $('tFoto').textContent = 'Scatta o scegli la foto'; $('altrove').hidden = $('errModulo').hidden = true;
+  f.tipo.value = pezzo?.tipo || 'tag'; f.scattata.value = perCampo(pezzo?.scattata || Date.now()); f.scattata.max = perCampo(Date.now());
+  if (pezzo) for (const k of ['tag', 'crew', 'anno', 'note']) f[k].value = pezzo[k] ?? '';
+  else f.firma.value = mem.leggi('firma') || '';
+  const sotto = !pezzo && w?.pezzi.find(p => !p.buff);
+  $('lCopre').hidden = !sotto; if (sotto) { bozza.sotto = sotto.id; $('tCopre').textContent = `Ha coperto ${nome(sotto)}, che non si vede più`; }
+  $('dModulo').showModal();
+}
+$('iFoto').onchange = async () => {
+  const file = $('iFoto').files[0], b = bozza; if (!file) return;
+  $('tFoto').textContent = 'Preparo la foto…'; $('bSalva').disabled = true; $('errModulo').hidden = true;
+  try {
+    const r = await prepara(file); if (b !== bozza) return;
+    b.foto = r; $('antep').src = r.foto; $('antep').hidden = false; $('antep').alt = 'Anteprima della foto'; $('tFoto').textContent = 'Cambia foto';
+    $('modulo').scattata.value = perCampo(r.data || Date.now());
+    const d = r.punto && !b.muro ? distanza(r.punto, b.punto) : 0, a = $('altrove'); a.hidden = d < 60;
+    if (d >= 60) {
+      a.innerHTML = `<p>La foto è stata scattata a ${metri(d)} dal punto che hai scelto.</p><button type="button">Usa il punto della foto</button>`;
+      a.querySelector('button').onclick = () => { b.punto = { lat: +r.punto.lat.toFixed(6), lng: +r.punto.lng.toFixed(6) }; a.innerHTML = '<p>Uso il punto in cui è stata scattata la foto.</p>'; };
+    }
+  } catch (e) { if (b !== bozza) return; b.foto = null; $('antep').hidden = true; $('tFoto').textContent = 'Scegli un’altra foto'; errore(e.message); }
+  finally { $('bSalva').disabled = false; $('iFoto').value = ''; }
+};
+function errore(t) { const e = $('errModulo'); e.textContent = t; e.hidden = false; e.scrollIntoView({ block: 'nearest' }); }
+$('dModulo').addEventListener('cancel', e => { if (bozza?.foto && !confirm('Chiudere senza salvare il pezzo?')) e.preventDefault(); });
+$('modulo').onsubmit = async e => {
+  e.preventDefault();
+  const f = $('modulo'), b = bozza, anno = f.anno.value.trim(), ora = new Date().getFullYear(), t = k => f[k].value.trim();
+  if (!b.id && !b.foto) return errore('Manca la foto.');
+  if (anno && !(/^\d{4}$/.test(anno) && +anno >= 1960 && +anno <= ora)) return errore(`L’anno va scritto con quattro cifre, dal 1960 al ${ora}.`);
+  const campi = { tag: t('tag') || null, crew: t('crew') || null, tipo: f.tipo.value, anno: anno ? +anno : null, note: t('note') || null, scattata: Math.min(+new Date(f.scattata.value) || Date.now(), Date.now()) };
+  const s = $('bSalva'); s.disabled = true; s.textContent = 'Salvo…'; $('errModulo').hidden = true;
+  try {
+    let id = b.id, m = b.muro;
+    if (id) await D.modifica(id, campi);
+    else {
+      const w = m && tutti.find(x => x.id === m), dove = w ? { via: w.via, citta: w.citta } : await D.indirizzo(b.punto);
+      id = nuovoId(); m ||= nuovoId(); mem.scrivi('firma', t('firma'));
+      await D.aggiungi(id, { ...campi, ...b.punto, muro: m, via: dove.via || null, citta: dove.citta || null, firma: t('firma') || null }, b.foto, f.copre.checked && b.sotto ? [b.sotto] : []);
+    }
+    bozza = null; $('dModulo').close(); await ricarica(); avviso(b.id ? 'Modifiche salvate.' : 'Pezzo aggiunto alla mappa.');
+    if (pezzi[id]) { mappa.setView([pezzi[id].lat, pezzi[id].lng], Math.max(mappa.getZoom(), 17)); apri(pezzi[id].muro, id); }
+  } catch (x) { errore(x.negato ? 'Non salvato: il database ha rifiutato il pezzo. Se ne hai appena aggiunto un altro, aspetta dieci secondi e riprova.' : `Non salvato. ${x.message}`); }
+  finally { s.disabled = false; s.textContent = 'Salva'; }
+};
+
+/* ---------- scheda del muro ---------- */
+let muro = null, n = 0;
+const collegamento = id => `${location.origin}${location.pathname}#p=${id}`;
+function apri(idMuro, idPezzo) {
+  muro = tutti.find(w => w.id === idMuro); if (!muro) return;
+  n = Math.max(0, muro.pezzi.findIndex(p => p.id === idPezzo));
+  const d = $('dMuro'), v = muro.pezzi;
+  d.innerHTML = `<div class="testata"><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
+    <div class="nastro">${v.map(p => `<button type="button" aria-label="Ingrandisci la foto di ${esc(nome(p))}"><img data-t="foto" data-id="${esc(p.id)}" alt="Foto di ${esc(nome(p))}"></button>`).join('')}</div>
+    ${v.length > 1 ? `<div class="linea" aria-label="Pezzi su questo muro, dal più recente">${v.map((p, i) => `<button type="button" data-i="${i}">${mini(p)}${annoDi(p)}</button>`).join('')}</div>` : ''}<div class="info"></div>`;
+  const nastro = d.querySelector('.nastro');
+  if (!d.open) d.showModal();
+  nastro.scrollLeft = n * nastro.clientWidth; osserva(d); disegnaInfo();
+  let t; nastro.onscroll = () => { clearTimeout(t); t = setTimeout(() => { const i = Math.round(nastro.scrollLeft / nastro.clientWidth); if (i !== n && muro?.pezzi[i]) { n = i; disegnaInfo(); } }, 60); };
+  nastro.onclick = () => ingrandisci(muro.pezzi[n]);
+  const linea = d.querySelector('.linea'); if (linea) linea.onclick = e => { const b = e.target.closest('button'); if (b) { n = +b.dataset.i; nastro.scrollTo({ left: n * nastro.clientWidth, behavior: 'instant' }); disegnaInfo(); } };
+}
+function disegnaInfo() {
+  const p = muro.pezzi[n], d = $('dMuro'), mio = io && (io.uid === p.uid || io.admin), capo = io && (io.uid === muro.capo.uid || io.admin);
+  history.replaceState(null, '', `#p=${p.id}`);
+  d.querySelectorAll('.linea button').forEach((b, i) => { b.setAttribute('aria-current', i === n); if (i === n) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
+  const righe = [['Tipo', esc(TIPI[p.tipo] || p.tipo)], ['Crew', p.tag && p.crew && `<button type="button" class="link" data-cerca="${esc(p.crew)}">${esc(p.crew)}</button>`], ['Anno', p.anno], ['Dove', esc(luogo(muro))], ['Foto del', giornoOra(p.scattata)], ['Aggiunto il', giornoOra(p.creato) + (p.firma ? ` da ${esc(p.firma)}` : '')]];
+  const info = d.querySelector('.info');
+  info.innerHTML = `<h2>${p.tag || p.crew ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : 'Tag non letta'}</h2>
+    ${p.buff ? `<p class="stato no">${COME[p.buff.come] || 'Non c’è più'}, segnato il ${giorno(p.buff.il)}</p>` : ''}
+    ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
+    <dl>${righe.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
+    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button></div>
+    <div class="azioni"><a class="bott" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${muro.lat},${muro.lng}">Portami qui</a><button type="button" data-a="condividi">Condividi</button>${mio ? '<button type="button" data-a="modifica">Modifica</button>' : ''}${capo ? '<button type="button" data-a="sposta">Sposta il punto</button>' : ''}${mio ? '<button type="button" data-a="elimina">Elimina</button>' : '<button type="button" data-a="segnala">Segnala</button>'}</div>`;
+}
+$('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
+const AZIONI = {
+  async altro(p, w) { if (!await serveAccesso('Serve per aggiungere un pezzo.')) return; $('dMuro').close(); apriModulo({ muro: w.id }); },
+  async buff(p, w) {
+    if (!await serveAccesso('Serve per segnare che un pezzo non c’è più.')) return;
+    const k = p.buff ? await chiedi('<h2>Il pezzo si vede ancora?</h2><p>Torna tra quelli che si possono andare a vedere.</p>', [['', 'Annulla'], ['si', 'Sì, c’è ancora', 'forte']])
+      : await chiedi('<h2>Che fine ha fatto?</h2><p>Il pezzo resta sulla mappa, segnato come non più visibile.</p>', [['', 'Annulla'], ['coperto', 'Coperto da un altro'], ['buffato', 'Buffato', 'forte']]);
+    if (!k) return;
+    await D.segnaBuff(p.id, p.buff ? null : k); await ricarica(); apri(w.id, p.id);
+  },
+  async condividi(p) {
+    const url = collegamento(p.id);
+    if (navigator.share) return navigator.share({ title: nome(p), url }).catch(() => { /* annullato */ });
+    try { await navigator.clipboard.writeText(url); avviso2('Collegamento copiato.'); } catch { avviso2(url); }
+  },
+  modifica(p) { $('dMuro').close(); apriModulo({ pezzo: p, muro: p.muro }); },
+  sposta(p, w) {
+    $('dMuro').close();
+    scegliPunto({ titolo: 'Sposta il punto', partenza: { lat: w.lat, lng: w.lng }, annulla: () => apri(w.id, p.id), fine: async ({ punto }) => {
+      try { await D.sposta(w.pezzi.filter(x => io?.admin || x.uid === io?.uid).map(x => x.id), { ...punto, ...Object.fromEntries(Object.entries(await D.indirizzo(punto)).filter(x => x[1])) }); await ricarica(); avviso('Punto spostato.'); } catch (e) { avviso(`Non spostato. ${e.message}`); }
+      apri(w.id, p.id);
+    } });
+  },
+  async elimina(p, w) {
+    if (!await chiedi(`<h2>Eliminare ${esc(nome(p))}?</h2><p>Foto e scheda vengono cancellate per sempre. Se il pezzo è stato buffato, usa «Non c’è più».</p>`, [['', 'Annulla'], ['si', 'Elimina per sempre', 'forte']])) return;
+    await D.elimina(p.id); await ricarica();
+    if (tutti.some(x => x.id === w.id)) apri(w.id); else $('dMuro').close();
+    avviso('Pezzo eliminato.');
+  },
+  async segnala(p) {
+    if (!await serveAccesso('Serve per mandare una segnalazione.')) return;
+    const r = await chiedi('<h2>Segnala un problema</h2><label>Cosa non va?<textarea rows="3" maxlength="500" placeholder="Per esempio: si vede un volto o una targa, la tag è sbagliata"></textarea></label>', [['', 'Annulla'], ['si', 'Invia', 'forte']]);
+    if (r?.t?.trim()) { await D.segnala(p.id, r.t.trim()); avviso2('Segnalazione inviata.'); }
+  },
+};
+// gli avvisi stanno sotto le finestre modali: da lì si usa una finestrella
+const avviso2 = t => $('dMuro').open ? chiedi(`<p>${esc(t)}</p>`, [['', 'Chiudi', 'forte']]) : avviso(t);
+$('dMuro').addEventListener('click', async e => {
+  const c = e.target.closest('[data-cerca]'), b = e.target.closest('[data-a]');
+  if (c) { $('dMuro').close(); Object.assign(filtro, { testo: c.dataset.cerca, stato: '', tipo: '', anno: '', miei: '' }); $('q').value = c.dataset.cerca; ridisegna(); inquadra(); }
+  if (b) { b.disabled = true; try { await AZIONI[b.dataset.a](muro.pezzi[n], muro); } catch (x) { avviso2(x.message); } finally { b.disabled = false; } }
+});
+
+/* ---------- foto a tutto schermo, con lo zoom della mappa ---------- */
+let lente = null;
+async function ingrandisci(p) {
+  $('dZoom').showModal(); $('zStato').textContent = '';
+  const mostra = async (tipo, prima) => {
+    const url = await D.immagine(tipo, p.id), i = new Image(); i.src = url; await i.decode();
+    if (!$('dZoom').open || $('dZoom').dataset.id !== p.id) return;
+    const lim = [[0, 0], [1000 * i.naturalHeight / i.naturalWidth, 1000]];
+    if (prima) { lente = L.map('zoom', { crs: L.CRS.Simple, zoomControl: false, attributionControl: false, zoomSnap: 0, minZoom: -5, maxZoom: 4, maxBounds: L.latLngBounds(lim).pad(.2) }); lente.fitBounds(lim); lente.setMinZoom(lente.getZoom()); }
+    L.imageOverlay(url, lim).addTo(lente);
+  };
+  $('dZoom').dataset.id = p.id;
+  try { await mostra('foto', true); if (p.grande && lente) { $('zStato').textContent = 'Carico la foto grande…'; await mostra('grande'); } $('zStato').textContent = ''; }
+  catch { $('zStato').textContent = lente ? 'La foto grande non si carica: questa è quella ridotta.' : 'La foto non si carica. Riprova tra poco.'; }
+}
+$('dZoom').addEventListener('close', () => { lente?.remove(); lente = null; $('dZoom').dataset.id = ''; });
+
+/* ---------- avvio ---------- */
+document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - caricati > 120000 && !document.querySelector('dialog[open]') && !posa) ricarica(); });
+const daLink = () => { const p = pezzi[location.hash.match(/^#p=([A-Za-z0-9]+)$/)?.[1]]; if (!p) return false; mappa.setView([p.lat, p.lng], 18); apri(p.muro, location.hash.slice(3)); return true; };
+addEventListener('hashchange', daLink);
+const conLink = location.hash.startsWith('#p=');
+if (!conLink) trovami().then(g => { if (!posa) mappa.setView(g, 16); }, () => { /* si resta sull'ultima zona vista */ });
+await ricarica();
+if (conLink && attivo && !daLink()) { history.replaceState(null, '', location.pathname); avviso('Questo pezzo non è più sulla mappa.'); }
+accendi();

@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mappa dei graffiti</title>
+<meta name="description" content="I graffiti delle città su una mappa aperta a tutti: foto, tag, anno e la storia di ogni muro, anche dei pezzi che non ci sono più.">
+<meta name="theme-color" content="#f1f1ee" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#17181a" media="(prefers-color-scheme:dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icona.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icona-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Graffiti">
+<script src="/torna.js" defer></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=1">
+<script src="lib/leaflet.js" defer></script><script src="lib/leaflet.markercluster.js" defer></script>
+<script type="module" src="app.js?v=1"></script>
+</head>
+<body data-vista="mappa">
+<h1 class="sr">Mappa dei graffiti</h1>
+<header id="testa">
+  <form id="cerca" role="search">
+    <input id="q" type="search" placeholder="Tag, crew, via o città" aria-label="Cerca un tag, una crew, una via o una città" autocomplete="off" enterkeyhint="search">
+    <button type="button" id="bFiltri" aria-haspopup="dialog">Filtri</button>
+  </form>
+  <button type="button" id="bIo" aria-haspopup="dialog">Accedi</button>
+  <div id="viste" role="group" aria-label="Vista"><button type="button" data-v="mappa" aria-pressed="true">Mappa</button><button type="button" data-v="galleria" aria-pressed="false">Galleria</button></div>
+</header>
+<main>
+  <section id="galleria" aria-label="Galleria"><p id="conta" role="status"></p><div id="griglia"></div></section>
+  <section id="campo" aria-label="Mappa">
+    <div id="mappa"></div>
+    <div id="mirino" hidden aria-hidden="true"><svg viewBox="0 0 40 54" width="40" height="54"><path d="M20 53C20 53 37 32 37 19A17 17 0 0 0 3 19C3 32 20 53 20 53Z" fill="var(--acc)" stroke="var(--carta)" stroke-width="2.5"/><circle cx="20" cy="19" r="6" fill="var(--carta)"/></svg></div>
+    <button type="button" id="bQui" aria-label="Vai dove sono"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+  </section>
+</main>
+<button type="button" id="bNuovo" class="forte">Aggiungi un pezzo</button>
+<section id="posa" hidden aria-label="Posizione del pezzo"><h2 id="posaTitolo">Dov’è il muro?</h2><p id="posaTesto"></p><div id="posaVicini"></div><div class="azioni"><button type="button" id="posaNo">Annulla</button><button type="button" id="posaOk" class="forte">Il punto è giusto</button></div></section>
+<p id="avviso" role="status" hidden></p>
+
+<dialog id="dMuro" class="lato" aria-label="Scheda del muro"></dialog>
+<dialog id="dModulo" class="lato" aria-labelledby="modTitolo"><form id="modulo" novalidate>
+  <div class="capo"><h2 id="modTitolo"></h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
+  <label id="lFoto" class="foto"><input type="file" id="iFoto" accept="image/*"><img id="antep" alt="" hidden><span id="tFoto">Scatta o scegli la foto</span></label>
+  <div id="altrove" class="nota" hidden></div>
+  <label>Tag <small>se si capisce</small><input name="tag" maxlength="60" list="elTag" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <label>Crew<input name="crew" maxlength="60" list="elCrew" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <div class="due"><label>Tipo<select name="tipo"></select></label><label>Anno del pezzo<input name="anno" inputmode="numeric" maxlength="4" placeholder="se si vede"></label></div>
+  <label>Note<textarea name="note" rows="3" maxlength="1000"></textarea></label>
+  <label>Data e ora della foto<input name="scattata" type="datetime-local"></label>
+  <div id="soloNuovo"><label>La tua firma <small>facoltativa, la vedono tutti</small><input name="firma" maxlength="40" autocomplete="off"></label><label class="riga" id="lCopre" hidden><input type="checkbox" name="copre"><span id="tCopre"></span></label></div>
+  <p id="errModulo" class="errore" role="alert" hidden></p>
+  <button class="forte" id="bSalva">Salva</button>
+</form></dialog>
+<dialog id="dFiltri" aria-labelledby="fTitolo"><form id="filtri" method="dialog">
+  <div class="capo"><h2 id="fTitolo">Filtri</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
+  <label>Cosa mostrare<select name="stato"><option value="">Tutti i pezzi</option><option value="visibili">Solo quelli che ci sono ancora</option><option value="spariti">Solo quelli che non ci sono più</option></select></label>
+  <label>Tipo<select name="tipo"></select></label><label>Anno<select name="anno"></select></label>
+  <label class="riga" id="lMiei"><input type="checkbox" name="miei"><span>Solo quelli aggiunti da me</span></label>
+  <div class="azioni"><button type="button" id="bAzzera">Azzera</button><button class="forte">Mostra</button></div>
+</form></dialog>
+<dialog id="dPiccolo" aria-label="Messaggio"></dialog>
+<dialog id="dZoom" aria-label="Foto ingrandita"><div id="zoom"></div><p id="zStato" role="status"></p><button type="button" data-chiudi aria-label="Chiudi la foto">✕</button></dialog>
+<datalist id="elTag"></datalist><datalist id="elCrew"></datalist>
+<noscript>Per vedere la mappa serve JavaScript.</noscript>
+</body>
+</html>

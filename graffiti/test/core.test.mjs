@@ -1,0 +1,24 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi } from '../core.js';
+const T = y => +new Date(y, 5, 1);
+const d = {
+  a: { muro: 'm1', lat: 44.8, lng: 10.3, creato: 1, scattata: T(2026), anno: 1998, tag: 'Né', tipo: 'pezzo', buff: { come: 'coperto' }, citta: 'Parma' },
+  b: { muro: 'm1', lat: 44.9, lng: 10.3, creato: 2, scattata: T(2025), tag: 'Oca', tipo: 'tag' },
+  c: { muro: 'm2', lat: 44.8001, lng: 10.3, creato: 3, scattata: T(2024), tipo: 'murale', buff: { come: 'buffato' } },
+};
+test('muri: ordine e posizione', () => {
+  const m = muri(d); assert.equal(m.length, 2);
+  assert.deepEqual(m[0].pezzi.map(p => p.id), ['b', 'a']); assert.equal(m[0].lat, 44.8); assert.equal(annoDi(m[0].pezzi[1]), 1998);
+  assert.deepEqual(muri(null), []);
+});
+test('filtri', () => {
+  const m = muri(d), n = f => filtra(m, f).map(w => w.id + ':' + w.mostra.id).join();
+  assert.equal(n({}), 'm1:b,m2:c'); assert.equal(n({ stato: 'visibili' }), 'm1:b'); assert.equal(n({ stato: 'spariti' }), 'm1:a,m2:c');
+  assert.equal(n({ testo: 'ne parma' }), 'm1:a'); assert.equal(n({ tipo: 'murale' }), 'm2:c'); assert.equal(n({ anno: '1998' }), 'm1:a');
+});
+test('vicini, distanza, id', () => {
+  assert.ok(Math.abs(distanza({ lat: 44.8, lng: 10.3 }, { lat: 44.8001, lng: 10.3 }) - 11.1) < .2);
+  assert.deepEqual(vicini(muri(d), { lat: 44.8, lng: 10.3 }).map(w => w.id), ['m1', 'm2']);
+  assert.match(nuovoId(), /^[A-Za-z0-9]{20}$/);
+});
