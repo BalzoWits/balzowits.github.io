@@ -1,6 +1,6 @@
-import * as D from './dati.js?v=2';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=2';
-import { prepara } from './foto.js?v=2';
+import * as D from './dati.js?v=3';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=3';
+import { prepara } from './foto.js?v=3';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
