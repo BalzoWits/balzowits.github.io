@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dove sta</title>
+<meta name="description" content="La pianta di casa tua con dentro tutto quello che non trovi mai">
+<meta name="theme-color" content="#a9c78b" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1d2b22" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Dove sta">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona.svg">
+<link rel="apple-touch-icon" href="icone/icona-180.png">
+<link rel="stylesheet" href="style.css">
+<script src="/torna.js" defer></script>
+</head>
+<body>
+<main id="ingresso">
+  <div class="carta">
+    <svg viewBox="0 0 120 120" aria-hidden="true"><use href="#marchio"/></svg>
+    <h1>Dove sta?</h1>
+    <p>La pianta di casa tua, con dentro tutto quello che non trovi mai.</p>
+    <button id="entra" class="primo" type="button">Entra con Google</button>
+    <button id="prova" type="button">Guarda una casa di esempio</button>
+    <p id="stato-ingresso" role="status"></p>
+  </div>
+</main>
+<div id="app" hidden>
+  <div id="barra">
+    <label class="ricerca"><input id="cerca" type="search" placeholder="Cosa cerchi?" aria-label="Cerca una cosa" autocomplete="off" enterkeyhint="search"></label>
+    <button id="menu" type="button" class="icona" aria-label="Casa e impostazioni"></button>
+  </div>
+  <div id="scena">
+    <svg id="mappa" role="group" aria-label="Pianta della casa"></svg>
+    <nav id="piani" aria-label="Piani"></nav>
+    <div id="zoom"></div>
+    <p id="linea" role="status" hidden></p>
+  </div>
+  <aside id="foglio"><button id="maniglia" type="button" aria-label="Alza o abbassa il pannello"></button><div id="pannello"></div></aside>
+</div>
+<div id="avviso" role="status" hidden></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><g id="marchio"><path d="M14 30h92v76H14z" fill="#f7e3c4"/><path d="M60 30h46v42H60z" fill="#bfe0e6"/><path d="M60 72h46v34H60z" fill="#f6c6b8"/><path d="M14 30h92v76H14zM60 30v20m0 22v34m0-34h16m16 0h14" fill="none" stroke="#3d2c3a" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/><path d="M37 92C33 80 17 72 17 54a20 20 0 1 1 40 0c0 18-16 26-20 38Z" fill="#f0442e" stroke="#fff" stroke-width="4"/><circle cx="37" cy="54" r="7.5" fill="#fff"/></g></defs></svg>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

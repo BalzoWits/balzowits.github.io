@@ -1,0 +1,37 @@
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    },
+    "dovesta": {
+      "$casa": {
+        "dati": {
+          ".read": "auth != null && data.parent().child('membri').child(auth.uid).exists()",
+          ".write": "auth != null && data.parent().child('membri').child(auth.uid).exists()"
+        },
+        "foto": {
+          ".write": "auth != null && data.parent().child('membri').child(auth.uid).exists()",
+          "$foto": {
+            ".read": "auth != null && data.parent().parent().child('membri').child(auth.uid).exists()",
+            ".validate": "newData.isString() && newData.val().length < 400000"
+          }
+        },
+        "invito": {
+          ".read": "auth != null && data.parent().child('membri').child(auth.uid).child('ruolo').val() === 'proprietario'",
+          ".write": "auth != null && data.parent().child('membri').child(auth.uid).child('ruolo').val() === 'proprietario'",
+          ".validate": "newData.child('codice').isString() && newData.child('codice').val().length >= 20 && newData.child('scade').isNumber()"
+        },
+        "membri": {
+          ".read": "auth != null && data.child(auth.uid).exists()",
+          "$uid": {
+            ".write": "auth != null && (data.parent().child(auth.uid).child('ruolo').val() === 'proprietario' || (auth.uid === $uid && (!newData.exists() || (!data.parent().parent().exists() && newData.child('ruolo').val() === 'proprietario') || (!data.exists() && newData.child('ruolo').val() === 'membro' && newData.child('codice').isString() && newData.child('codice').val() === data.parent().parent().child('invito/codice').val() && data.parent().parent().child('invito/scade').val() > now))))",
+            ".validate": "newData.child('nome').isString() && newData.child('nome').val().length < 100 && (newData.child('ruolo').val() === 'membro' || newData.child('ruolo').val() === 'proprietario')"
+          }
+        }
+      }
+    }
+  }
+}

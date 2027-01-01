@@ -1,0 +1,2 @@
+{ "name": "Dove sta", "short_name": "Dove sta", "description": "La pianta di casa tua con dentro tutto quello che non trovi mai", "lang": "it", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#a9c78b", "theme_color": "#a9c78b",
+  "icons": [ { "src": "icone/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" }, { "src": "icone/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" } ] }
