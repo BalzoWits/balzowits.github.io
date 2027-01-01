@@ -1,10 +1,10 @@
 // Prove online con gli emulatori di Firebase (vedi CLAUDE.md): accesso, regole, inviti, sincronizzazione, coda offline, Pianta.
-const { chromium } = require('playwright'), fs = require('fs'), assert = require('assert/strict');
+const pagine = []; const { chromium } = require('playwright'), fs = require('fs'), assert = require('assert/strict');
 const SITO = process.env.SITO || 'http://localhost:8123/', NS = 'officina-dee34-default-rtdb', DB = 'http://127.0.0.1:9000';
 const capo = { Authorization: 'Bearer owner' }, api = (v, o = {}) => fetch(`${DB}/${v}.json?ns=${NS}`, { ...o, headers: capo }).then(r => r.json());
 (async () => {
   const r = await api('.settings/rules', { method: 'PUT', body: fs.readFileSync(__dirname + '/../database.rules.json', 'utf8') }); assert.equal(r.status, 'ok', JSON.stringify(r)); await api('', { method: 'DELETE' });
-  const b = await chromium.launch(), errori = []; globalThis.pagine = [];
+  const b = await chromium.launch(), errori = [];
   const persona = async (sub, nome, url = '') => {
     const c = await b.newContext({ viewport: { width: 390, height: 844 } }), p = await c.newPage(); p.setDefaultTimeout(9000); pagine.push(p); p.on('pageerror', e => errori.push(nome + ': ' + e.message));
     await p.goto(SITO + '?emulatore' + url); await p.waitForFunction(() => window.__archivio);
@@ -40,10 +40,15 @@ const capo = { Authorization: 'Bearer owner' }, api = (v, o = {}) => fetch(`${DB
   for (let i = 0; i < 40 && !Object.values(await api(D + 'dati/oggetti')).some(o => o.nome === 'Torcia'); i++) await new Promise(r => setTimeout(r, 200));
   assert.ok(Object.values(await api(D + 'dati/oggetti')).some(o => o.nome === 'Torcia')); ok('le modifiche fatte senza rete partono alla riapertura');
   // aggiornamento da Pianta: il contenuto resta
-  doc.items[0].x = 300; await api(`users/${uid}/pianta/data/pp`, { method: 'PUT', body: JSON.stringify({ rev: 2, json: JSON.stringify(doc) }) });
-  await ana.click('#menu'); await ana.click('text=Modifica la pianta'); await ana.click('text=Aggiorna da Pianta'); await ana.locator('#avviso', { hasText: '1 stanza e 1 mobile' }).waitFor(); await ana.waitForTimeout(300);
-  const dati = await api(D + 'dati'); assert.equal(Object.values(dati.posti)[0].x, 300); assert.equal(Object.values(dati.oggetti).filter(o => dati.posti[o.posto]).length, 2); ok('aggiornando da Pianta i mobili si spostano e il contenuto resta');
-  await ana.click('text=Fine');
+  doc.items[0].x = 300;
+  const salva = async rev => { await api(`users/${uid}/pianta/meta/pp`, { method: 'PUT', body: JSON.stringify({ name: 'Casa mia', rev, updated: Date.now() }) }); await new Promise(r => setTimeout(r, 700)); await api(`users/${uid}/pianta/data/pp`, { method: 'PUT', body: JSON.stringify({ rev, json: JSON.stringify(doc) }) }); };
+  await salva(2); await ana.locator('#avviso', { hasText: 'aggiornato da Pianta' }).waitFor(); await ana.waitForTimeout(300);
+  const dati = await api(D + 'dati'); assert.equal(Object.values(dati.posti)[0].x, 300); assert.equal(Object.values(dati.oggetti).filter(o => dati.posti[o.posto]).length, 2); ok('salvando in Pianta la casa si aggiorna da sola e il contenuto resta');
+  doc.items = [{ ...doc.items[0], id: 'i2', kind: 'cassettiera', x: 120, y: 340, w: 100, d: 50 }]; await salva(3); await ana.locator('dialog.mancano').waitFor(); if (process.env.SCATTI) await ana.screenshot({ path: process.env.SCATTI + '/m1.png' });
+  await bea.getByText('Non c’è più nella pianta').waitFor(); await bea.click('[aria-label=Indietro]'); await bea.locator('.allarme').waitFor(); await bea.waitForTimeout(500); if (process.env.SCATTI) await bea.screenshot({ path: process.env.SCATTI + '/m3.png' });
+  await ana.click('.mancano .primo'); await ana.waitForTimeout(500); if (process.env.SCATTI) await ana.screenshot({ path: process.env.SCATTI + '/m2.png' });
+  await ana.click('text=Sposta tutto in un mobile'); await ana.waitForTimeout(600); await ana.locator('#mappa [aria-label=Cassettiera]').click({ force: true }); await ana.click('text=Metti in Cassettiera'); await ana.waitForTimeout(400);
+  const d3 = await api(D + 'dati'); assert.deepEqual(Object.values(d3.posti).map(p => p.nome), ['Cassettiera']); assert.equal(Object.values(d3.oggetti).filter(o => d3.posti[o.posto]).length, 2); ok('mobile pieno tolto in Pianta: avviso a tutti e cose riposizionate');
   // foto
   await ana.fill('#cerca', 'martello'); await ana.waitForTimeout(250); await ana.click('#pannello .cosa'); const [fc] = await Promise.all([ana.waitForEvent('filechooser'), ana.click('[aria-label="Aggiungi una foto"]')]); await fc.setFiles(__dirname + '/../icone/icona-512.png'); await ana.locator('.foto img').waitFor(); ok('foto ridotta, salvata e mostrata');
   // rimozione di un membro, poi eliminazione

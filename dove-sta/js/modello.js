@@ -1,7 +1,7 @@
 // Funzioni pure sui dati della casa: modifiche, percorso di un posto, ricerca. Nessun accesso a pagina o rete.
 //
 // stato = { info: { nome }, piani: { id: { nome, ordine, disegno, origine } },
-//   posti:   { id: { nome, tipo, piano, x, y, w, d, rot } | { nome, tipo, in: <posto>, ordine } },
+//   posti:   { id: { nome, tipo, piano, x, y, w, d, rot, pianta, p0, sparito } | { nome, tipo, in: <posto>, ordine } },
 //   oggetti: { id: { nome, posto, qta, tag, note, foto, prestito: { a, quando }, storia: { <ora>: <percorso> }, agg } } }
 // Le modifiche sono mappe "percorso/con/barre" -> valore (null = elimina), come gli update di Firebase.
 import { pointInPoly } from './geom.js';
@@ -55,10 +55,38 @@ export function conteggi(stato) {
 }
 export const pianiOrdinati = stato => Object.entries(stato.piani || {}).map(([id, p]) => ({ id, ...p })).sort((a, b) => (a.ordine || 0) - (b.ordine || 0));
 
+/** Tutte le cose in un posto, comprese quelle nelle sue parti. */
+export const coseIn = (stato, id) => dentro(stato, id).flatMap(p => cose(stato, p));
+export const quanteIn = (stato, id) => coseIn(stato, id).length;
+/** Il posto sta in un mobile che nella pianta non c'e' piu'? */
+export const eSparito = (stato, id) => !!catena(stato, id)[0]?.sparito;
+/** Mobili spariti dalla pianta che hanno ancora cose da riposizionare. */
+export const spariti = stato => Object.entries(stato.posti || {}).filter(([, p]) => p.sparito).map(([id, p]) => ({ id, ...p, cose: coseIn(stato, id) })).filter(p => p.cose.length);
+/** Toglie i mobili spariti che restano vuoti dopo aver portato via queste cose. */
+export function svuotati(stato, ids) {
+  const m = {};
+  for (const p of spariti(stato)) if (p.cose.every(o => ids.includes(o.id))) for (const q of dentro(stato, p.id)) m[`posti/${q}`] = null;
+  return m;
+}
+/** Porta tutto da un mobile sparito a un altro posto: i cassetti con lo stesso nome si uniscono, gli altri si spostano interi. */
+export function trasloca(stato, da, a, ora = Date.now()) {
+  const m = {}, arrivo = figli(stato, a); let ordine = arrivo.length;
+  const porta = (o, posto) => Object.assign(m, sposta(stato, o.id, posto, ora));
+  for (const o of cose(stato, da)) porta(o, a);
+  for (const f of figli(stato, da)) {
+    const uguale = arrivo.find(x => piatto(x.nome) === piatto(f.nome));
+    if (uguale) { const giu = trasloca(stato, f.id, uguale.id, ora); Object.assign(m, giu); } else { m[`posti/${f.id}/in`] = a; m[`posti/${f.id}/ordine`] = ++ordine; }
+  }
+  m[`posti/${da}`] = null;
+  return m;
+}
+
 /** Elimina un posto con le sue parti: le cose che conteneva restano, senza posto. */
 export function eliminaPosto(stato, id) {
   const m = {}; const tutti = new Set(dentro(stato, id));
   for (const p of tutti) m[`posti/${p}`] = null;
+  // un mobile di Pianta tolto qui non deve tornare al prossimo aggiornamento
+  const t = stato.posti[id]; if (t?.pianta && !t.sparito) m[`piani/${t.piano}/tolti/${id}`] = true;
   for (const [k, o] of Object.entries(stato.oggetti || {})) if (tutti.has(o.posto)) m[`oggetti/${k}/posto`] = null;
   return m;
 }
@@ -99,6 +127,6 @@ export function cerca(stato, testo) {
   const ordina = l => l.filter(x => x.voto).sort((a, b) => b.voto - a.voto || a.nome.localeCompare(b.nome, 'it'));
   return {
     oggetti: ordina(Object.entries(stato.oggetti || {}).map(([id, o]) => ({ id, ...o, voto: valuta([[o.nome, 1], [o.tag, .8], [o.note, .5], [percorso(stato, o.posto).join(' '), .3], [o.prestito?.a, .5]]) }))),
-    posti: ordina(Object.entries(stato.posti || {}).map(([id, p]) => ({ id, ...p, voto: valuta([[p.nome, 1], [percorso(stato, id).join(' '), .4]]) }))),
+    posti: ordina(Object.entries(stato.posti || {}).filter(([id]) => !eSparito(stato, id)).map(([id, p]) => ({ id, ...p, voto: valuta([[p.nome, 1], [percorso(stato, id).join(' '), .4]]) }))),
   };
 }

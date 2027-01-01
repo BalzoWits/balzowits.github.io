@@ -114,7 +114,7 @@ export class Mappa {
   // ---------- disegno ----------
   mostra(stato, idPiano, { conta = {}, scelto = null, evidenza = [], modifica = false, trovati = false } = {}) {
     const cambiato = this.piano !== idPiano; this.piano = idPiano; this.dis = leggiDisegno(stato.piani?.[idPiano]);
-    this.mobili = Object.entries(stato.posti || {}).filter(([, p]) => p.piano === idPiano && p.x != null).map(([id, p]) => ({ id, ...p })).sort((a, b) => !!tipo(a.tipo).alto - !!tipo(b.tipo).alto);
+    this.mobili = Object.entries(stato.posti || {}).filter(([id, p]) => p.piano === idPiano && p.x != null && (!p.sparito || conta[id])).map(([id, p]) => ({ id, ...p })).sort((a, b) => !!b.sparito - !!a.sparito || !!tipo(a.tipo).alto - !!tipo(b.tipo).alto);
     Object.assign(this, { conta, scelto, evidenza: new Set(evidenza), modifica, trovati });
     if (cambiato || !this.vista) this.adatta(); this.disegna();
   }
@@ -134,14 +134,14 @@ export class Mappa {
     for (const s of stanze) { const [x, y] = this.postoNome(s, mobili); if (s.nome) o += `<g transform="translate(${x} ${y})"><text class="nome-stanza">${esc(s.nome)}</text></g>`; }
     for (const m of mobili) {
       const t = tipo(m.tipo), q = acceso ? (this.evidenza.has(m.id) ? ' acceso' : ' spento') : '', sel = this.scelto?.id === m.id ? ' preso' : '';
-      o += `<g class="mobile ${t.tinta}${t.alto ? ' alto' : ''}${q}${sel}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0})" data-t="posto" data-id="${esc(m.id)}" role="button" aria-label="${esc(m.nome)}"><rect class="tocco" x="${-m.w / 2 - 6}" y="${-m.d / 2 - 6}" width="${m.w + 12}" height="${m.d + 12}"/>${disegno(m.tipo, m.w, m.d)}${sel && this.modifica ? `<g data-maniglia="1" transform="translate(${m.w / 2} ${m.d / 2})"><circle class="maniglia-tocco" r="22"/><circle class="maniglia" r="8"/></g>` : ''}</g>`;
+      o += `<g class="mobile ${t.tinta}${t.alto ? ' alto' : ''}${m.sparito ? ' sparito' : ''}${q}${sel}" transform="translate(${m.x} ${m.y}) rotate(${m.rot || 0})" data-t="posto" data-id="${esc(m.id)}" role="button" aria-label="${esc(m.nome)}"><rect class="tocco" x="${-m.w / 2 - 6}" y="${-m.d / 2 - 6}" width="${m.w + 12}" height="${m.d + 12}"/>${disegno(m.tipo, m.w, m.d)}${sel && this.modifica ? `<g data-maniglia="1" transform="translate(${m.w / 2} ${m.d / 2})"><circle class="maniglia-tocco" r="22"/><circle class="maniglia" r="8"/></g>` : ''}</g>`;
     }
     const sr = this.modifica && this.scelto?.t === 'stanza' && stanze.find(s => s.id === this.scelto.id);
     if (sr?.rett) o += `<g data-maniglia="1" transform="translate(${sr.poly[2]})"><circle class="maniglia-tocco" r="22"/><circle class="maniglia" r="8"/></g>`;
     for (const m of mobili) {
       const su = this.evidenza.has(m.id);
       if (su) o += `<g class="segna" transform="translate(${m.x} ${m.y})"><g><circle class="onda" r="14"/><path class="spillo" d="M0 0C-4-9-15-15-15-27a15 15 0 1 1 30 0C15-15 4-9 0 0Z"/><circle class="spillo-c" cy="-27" r="5.5"/></g></g>`;
-      else if (this.conta[m.id] && !acceso && !this.modifica) o += `<g class="conta" transform="translate(${m.x} ${m.y})"><g><circle r="10"/><text dy=".36em">${this.conta[m.id]}</text></g></g>`;
+      else if (this.conta[m.id] && !acceso && !this.modifica) o += `<g class="conta${m.sparito ? ' manca' : ''}" transform="translate(${m.x} ${m.y})"><g><circle r="10"/><text dy=".36em">${m.sparito ? '!' : this.conta[m.id]}</text></g></g>`;
     }
     this.svg.innerHTML = o;
   }

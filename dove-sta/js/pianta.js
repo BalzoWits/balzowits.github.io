@@ -2,6 +2,7 @@
 // i mobili che possono contenere cose diventano "posti".
 import * as G from './geom.js';
 import { DA_PIANTA, SFONDO, tipo } from './tipi.js';
+import { figli, quanteIn } from './modello.js';
 
 const r1 = v => Math.round(v * 10) / 10;
 const punti = poly => poly.map(p => [r1(p.x), r1(p.y)]);
@@ -43,30 +44,39 @@ export function converti(doc) {
 }
 
 /**
- * Modifiche per creare o aggiornare un piano. All'aggiornamento un mobile resta lo stesso posto (stesso id),
- * quindi quello che contiene non si perde; un mobile sparito da Pianta si toglie solo se e' vuoto.
+ * Modifiche per creare o aggiornare un piano. All'aggiornamento un mobile resta lo stesso posto (stesso id), quindi il
+ * contenuto non si perde. Vince Pianta solo su cio' che in Pianta e' cambiato dall'ultima volta ("p0", "n0"): quello che e' stato
+ * spostato o rinominato qui resta. Un mobile sparito da Pianta si toglie se e' vuoto; altrimenti prende "sparito" e
+ * l'app chiede di riposizionare le cose. Se ricompare (un annulla in Pianta) torna come prima.
  */
-export function modifichePiano(stato, idPiano, doc, { nome, ordine, origine }) {
+export function modifichePiano(stato, idPiano, doc, { nome, ordine, origine }, ora = Date.now()) {
   const { disegno, mobili } = converti(doc);
   const vecchio = stato.piani?.[idPiano], m = {};
+  for (const s of disegno.stanze) s.n0 = s.nome;
   if (vecchio) {
     const prima = JSON.parse(vecchio.disegno || '{}').stanze || [];
     for (const s of disegno.stanze) {
       const [x, y] = [s.poly.reduce((t, p) => t + p[0], 0) / s.poly.length, s.poly.reduce((t, p) => t + p[1], 0) / s.poly.length];
       const v = prima.find(q => q.id === s.id && s.nome) || prima.find(q => G.pointInPoly({ x, y }, q.poly.map(p => ({ x: p[0], y: p[1] }))));
-      if (v) { s.colore = v.colore; if (!s.nome) s.nome = v.nome; }
+      if (v) { s.colore = v.colore; if (!s.nome || v.n0 === s.nome) s.nome = v.nome; }
     }
     m[`piani/${idPiano}/disegno`] = JSON.stringify(disegno);
     m[`piani/${idPiano}/origine`] = origine;
   } else m[`piani/${idPiano}`] = { nome, ordine, origine, disegno: JSON.stringify(disegno) };
   const nuovi = new Set();
   for (const { chiave, ...mob } of mobili) {
-    const id = `${idPiano}_${chiave}`; nuovi.add(id);
-    if (stato.posti?.[id]) for (const k of ['x', 'y', 'w', 'd', 'rot']) m[`posti/${id}/${k}`] = mob[k];
-    else m[`posti/${id}`] = { ...mob, piano: idPiano, pianta: true };
+    const id = `${idPiano}_${chiave}`, p0 = [mob.x, mob.y, mob.w, mob.d, mob.rot].join(), gia = stato.posti?.[id]; nuovi.add(id);
+    if (gia) {
+      if (gia.p0 !== p0) { for (const k of ['x', 'y', 'w', 'd', 'rot']) m[`posti/${id}/${k}`] = mob[k]; m[`posti/${id}/p0`] = p0; }
+      if (gia.sparito) m[`posti/${id}/sparito`] = null;
+    } else if (!vecchio?.tolti?.[id]) m[`posti/${id}`] = { ...mob, piano: idPiano, pianta: true, p0 };
   }
-  const pieni = new Set([...Object.values(stato.posti || {}).map(p => p.in), ...Object.values(stato.oggetti || {}).map(o => o.posto)]);
-  let tenuti = 0;
-  for (const [id, p] of Object.entries(stato.posti || {})) if (p.piano === idPiano && p.pianta && !nuovi.has(id)) { if (pieni.has(id)) tenuti++; else m[`posti/${id}`] = null; }
-  return { modifiche: m, tenuti, mobili: mobili.length, stanze: disegno.stanze.length };
+  const spariti = [];
+  for (const [id, p] of Object.entries(stato.posti || {})) {
+    if (p.piano !== idPiano || !p.pianta || nuovi.has(id)) continue;
+    const cose = quanteIn(stato, id);
+    if (!cose && !figli(stato, id).length) m[`posti/${id}`] = null;
+    else if (!p.sparito) { m[`posti/${id}/sparito`] = ora; if (cose) spariti.push(id); }
+  }
+  return { modifiche: m, spariti, mobili: mobili.length, stanze: disegno.stanze.length };
 }

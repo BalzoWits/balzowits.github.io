@@ -27,15 +27,24 @@ test('la storia tiene le ultime 8 posizioni', () => {
   const s = casaDiEsempio(); for (let i = 0; i < 15; i++) M.applica(s, M.sposta(s, 'e1', i % 2 ? 'T_ban' : 'T_sca', 2e12 + i));
   assert.equal(Object.keys(s.oggetti.e1.storia).length, 8);
 });
-test('aggiornare da Pianta conserva contenuto e mobili pieni', async () => {
+test('aggiornare da Pianta: contenuto, mobili spariti, scelte fatte qui', async () => {
   const G = await import('../js/geom.js'); const d = G.emptyDoc(); const q = [[0, 0], [400, 0], [400, 300], [0, 300]].map(([x, y]) => ({ x, y }));
-  q.forEach((p, i) => G.addWall(d, p, q[(i + 1) % 4], { thickness: 20 }));
-  d.items.push({ id: 'a', kind: 'armadio', x: 100, y: 40, w: 100, d: 60, rot: 0 }, { id: 'b', kind: 'armadio', x: 250, y: 40, w: 100, d: 60, rot: 0 }, { id: 'c', kind: 'lampadario', x: 9, y: 9, w: 9, d: 9 });
-  const s = {}; const o = { nome: 'P', ordine: 0, origine: { progetto: 'x', rev: 1 } };
-  M.applica(s, modifichePiano(s, 'X', d, o).modifiche); assert.deepEqual(Object.keys(s.posti), ['X_a', 'X_b']);
-  M.applica(s, { 'oggetti/k': { nome: 'k', posto: 'X_a' }, 'posti/X_a/nome': 'Mio' });
-  d.items = [{ id: 'z', kind: 'armadio', x: 100, y: 200, w: 100, d: 60, rot: 0 }];
-  const r = modifichePiano(s, 'X', d, o); M.applica(s, r.modifiche);
-  assert.equal(r.tenuti, 1); assert.deepEqual(Object.keys(s.posti).sort(), ['X_a', 'X_z']); assert.equal(s.posti.X_a.nome, 'Mio');
+  q.forEach((p, i) => G.addWall(d, p, q[(i + 1) % 4], { thickness: 20 })); d.rooms.push({ id: 'r', x: 50, y: 150, name: 'Studio' });
+  const mob = (id, x, y = 40) => ({ id, kind: 'armadio', x, y, w: 100, d: 60, rot: 0 }), o = { nome: 'P', ordine: 0, origine: { progetto: 'x', rev: 1 } }, s = {};
+  const agg = () => { const r = modifichePiano(s, 'X', d, o); M.applica(s, r.modifiche); return r; };
+  const A = mob('a', 100), B = mob('b', 250), C = mob('c', 100, 200), E = mob('e', 250, 200);
+  d.items = [A, B, C, E, { id: 'l', kind: 'lampadario', x: 9, y: 9, w: 9, d: 9 }]; agg(); assert.deepEqual(Object.keys(s.posti), ['X_a', 'X_b', 'X_c', 'X_e']);
+  M.applica(s, { 'posti/p1': { nome: 'Cassetto 1', in: 'X_a', ordine: 1 }, 'posti/p2': { nome: 'Cassetto 2', in: 'X_a', ordine: 2 }, 'oggetti/k': { nome: 'k', posto: 'X_a' }, 'oggetti/h': { nome: 'h', posto: 'p1' }, 'oggetti/j': { nome: 'j', posto: 'p2' }, 'posti/X_c/x': 150 });
+  M.applica(s, { 'piani/X/disegno': s.piani.X.disegno.replace('"nome":"Studio"', '"nome":"Ufficio"') }); M.applica(s, M.eliminaPosto(s, 'X_e'));
+  // tolti a (pieno) e b (vuoto); c spostato qui ma non in Pianta; e eliminato qui
+  d.items = [C, E]; let r = agg(); assert.deepEqual(r.spariti, ['X_a']); assert.ok(s.posti.X_a.sparito); assert.ok(!s.posti.X_b); assert.equal(s.posti.X_c.x, 150); assert.ok(!s.posti.X_e);
+  assert.equal(M.leggiDisegno(s.piani.X).stanze[0].nome, 'Ufficio'); assert.equal(M.spariti(s)[0].cose.length, 3); assert.equal(M.cerca(s, 'cassetto').posti.length, 0); assert.equal(agg().spariti.length, 0);
+  // annulla in Pianta: torna com'era
+  d.items = [A, C]; agg(); assert.ok(!s.posti.X_a.sparito); assert.equal(s.oggetti.h.posto, 'p1'); d.items = [{ ...C, x: 180 }]; agg(); assert.equal(s.posti.X_c.x, 180);
+  // trasloco: il cassetto omonimo si unisce, l'altro si sposta intero
+  const prima = structuredClone(s); M.applica(s, { 'posti/z1': { nome: 'cassetto 1', in: 'X_c', ordine: 1 } }); M.applica(s, M.trasloca(s, 'X_a', 'X_c'));
+  assert.deepEqual([s.oggetti.k.posto, s.oggetti.h.posto, s.oggetti.j.posto, s.posti.p2.in, s.posti.p1, s.posti.X_a], ['X_c', 'z1', 'p2', 'X_c', undefined, undefined]);
+  // una per una: il mobile se ne va con l'ultima
+  M.applica(prima, { ...M.sposta(prima, 'k', 'X_c'), ...M.svuotati(prima, ['k']) }); assert.ok(prima.posti.X_a); M.applica(prima, { ...M.sposta(prima, 'h', 'X_c'), ...M.sposta(prima, 'j', 'X_c'), ...M.svuotati(prima, ['h', 'j']) }); assert.deepEqual(Object.keys(prima.posti), ['X_c']);
   assert.throws(() => converti({}));
 });

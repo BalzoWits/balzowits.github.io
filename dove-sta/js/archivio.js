@@ -102,12 +102,14 @@ export class Online {
     this.stop.push(this.D.onValue(this.rif(`dovesta/${casa}/dati`), s => {
       const v = s.val() || {}; scrivi('dovesta.dati.' + casa, v);
       this.stato = JSON.parse(JSON.stringify(v)); for (const { m } of this.coda) applica(this.stato, m);
-      this.caricata = true; this.cambio();
+      this.caricata = this.fresca = true; this.cambio();
     }, perso));
+    // quando un progetto di Pianta viene salvato, i piani che ne derivano si aggiornano da soli (vedi seguiPianta in app.js)
+    this.stop.push(this.D.onValue(this.rif(`users/${this.utente.uid}/pianta/meta`), s => { this.pianta = s.val() || {}; this.cambio('pianta'); }, () => {}));
     this.stop.push(this.D.onValue(this.rif(`dovesta/${casa}/membri`), s => { this.membri = s.val() || {}; this.cambio(); }, () => {}));
     for (const v of this.coda) this.invia(v);
   }
-  chiudi() { for (const f of this.stop) f(); this.stop = []; this.casa = null; this.stato = {}; this.membri = null; this.coda = []; this.caricata = false; this.cacheFoto.clear(); }
+  chiudi() { for (const f of this.stop) f(); this.stop = []; this.casa = null; this.stato = {}; this.membri = null; this.coda = []; this.caricata = this.fresca = false; this.pianta = null; this.cacheFoto.clear(); }
 
   modifica(m) {
     const inv = applica(this.stato, m), voce = { id: nuovoId('m'), m };
@@ -138,7 +140,8 @@ export class Online {
   async progettiPianta() {
     return Object.entries(await this.get(`users/${this.utente.uid}/pianta/meta`) || {}).map(([id, m]) => ({ id, nome: m.name || 'Senza nome', rev: m.rev || 0, agg: m.updated || 0 })).sort((a, b) => b.agg - a.agg);
   }
-  async progettoPianta(id) { const d = await this.get(`users/${this.utente.uid}/pianta/data/${id}`); if (!d) throw new Error('Il progetto non è più online.'); return { doc: JSON.parse(d.json), rev: d.rev }; }
+  /** I dati di Pianta possono arrivare un attimo dopo il numero di revisione: se serve si aspetta. */
+  async progettoPianta(id, rev = 0) { let d; for (let i = 0; i < 8; i++) { d = await this.get(`users/${this.utente.uid}/pianta/data/${id}`); if (!d || d.rev >= rev) break; await new Promise(r => setTimeout(r, 500)); } if (!d) throw new Error('Il progetto non è più online.'); return { doc: JSON.parse(d.json), rev: d.rev }; }
 }
 export const ultimaCasa = () => leggi('dovesta.ultima', null);
 export const ultimoUtente = () => leggi('dovesta.utente', null);
