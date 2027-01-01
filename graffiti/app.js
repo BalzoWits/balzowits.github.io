@@ -1,6 +1,6 @@
-import * as D from './dati.js?v=3';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId } from './core.js?v=3';
-import { prepara } from './foto.js?v=3';
+import * as D from './dati.js?v=4';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi } from './core.js?v=4';
+import { prepara } from './foto.js?v=4';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -24,7 +24,7 @@ const vista = mem.leggi('vista');
 const mappa = L.map('mappa', { zoomControl: false, maxZoom: 20, minZoom: 3, worldCopyJump: true }).setView(vista?.c || [42.6, 12.5], vista?.z || 6);
 L.control.zoom({ position: 'topright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Riduci' }).addTo(mappa);
 mappa.attributionControl.setPrefix(false).setPosition('bottomleft');
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(mappa);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://www.geonames.org">GeoNames</a>' }).addTo(mappa);
 const gruppo = L.markerClusterGroup({
   maxClusterRadius: 56, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
   iconCreateFunction: c => L.divIcon({ className: 'grappolo', html: String(c.getChildCount()), iconSize: [46, 46] }),
@@ -69,19 +69,47 @@ function mostraVista(v) { document.body.dataset.vista = v; $('viste').querySelec
 $('viste').addEventListener('click', e => { if (e.target.dataset.v) mostraVista(e.target.dataset.v); });
 
 /* ---------- ricerca e filtri ---------- */
-let tq;
-$('q').addEventListener('input', () => { clearTimeout(tq); if (!posa) tq = setTimeout(() => { filtro.testo = $('q').value; ridisegna(); }, 250); });
+let tq, giro = 0;
+function proponi(voci, coda = '') {
+  const u = $('proposte');
+  u.innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}">${esc(v.nome)}</button>`).join('') + coda;
+  u.hidden = !u.innerHTML;
+  u.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.i) vaiA(voci[b.dataset.i]); else cercaFuori(); };
+}
+const nienteProposte = () => { giro++; proponi([]); };
+function vaiA(l) {
+  nienteProposte(); clearTimeout(tq); $('q').blur();
+  if (posa) { posa.mossa = true; $('q').value = l.nome.split(',')[0]; } else { filtro.testo = ''; $('q').value = ''; ridisegna(); mostraVista('mappa'); }
+  if (l.limiti) mappa.fitBounds(l.limiti, { maxZoom: 18 }); else mappa.setView(l, l.zoom || 18);
+}
+async function paesi(q) { return trovaLuoghi(await D.luoghi(), q).map(l => ({ ...l, zoom: 15 })); }
+async function cercaFuori() {
+  const q = $('q').value.trim(), g = ++giro; if (!q) return;
+  proponi([], '<p>Cerco…</p>');
+  try {
+    const v = await D.cercaLuogo(q, mappa.getCenter().wrap()); if (g !== giro) return;
+    if (v.length === 1) vaiA(v[0]); else proponi(v, v.length ? '' : '<p>Nessun luogo con questo nome. Prova ad aggiungere la città.</p>');
+  } catch { if (g === giro) proponi([], '<p>La ricerca delle vie ora non risponde. Cerca il paese e poi sposta la mappa.</p>'); }
+}
+$('q').addEventListener('focus', () => D.luoghi());
+$('q').addEventListener('input', () => {
+  clearTimeout(tq); const g = ++giro;
+  tq = setTimeout(async () => {
+    const q = $('q').value.trim();
+    if (!posa) { filtro.testo = q; ridisegna(); }
+    const v = await paesi(q); if (g !== giro) return;
+    proponi(v, q.length > 2 ? `<button type="button" class="fuori">Cerca «${esc(q)}» tra vie e luoghi</button>` : '');
+  }, 250);
+});
 $('cerca').addEventListener('submit', async e => {
   e.preventDefault(); clearTimeout(tq); $('q').blur();
-  const q = $('q').value.trim(); if (!q) return;
-  if (!posa) { filtro.testo = q; ridisegna(); if (visti.length) return inquadra(); }
-  try {
-    const l = await D.cercaLuogo(q);
-    if (!l) return avviso(posa ? 'Luogo non trovato.' : 'Nessun pezzo e nessun luogo con questo nome.');
-    if (!posa) { filtro.testo = ''; $('q').value = ''; ridisegna(); } else posa.mossa = true;
-    mappa.fitBounds(l.limiti, { maxZoom: 18 });
-  } catch { avviso('La ricerca dei luoghi non risponde. Riprova tra poco.'); }
+  const q = $('q').value.trim(), g = ++giro; if (!q) return nienteProposte();
+  if (!posa) { filtro.testo = q; ridisegna(); if (visti.length) { nienteProposte(); return inquadra(); } }
+  const v = await paesi(q); if (g !== giro) return;
+  if (v[0]?.esatto || (v.length === 1 && v[0].err < 1)) vaiA(v[0]); else if (v.length) proponi(v, `<button type="button" class="fuori">Cerca «${esc(q)}» tra vie e luoghi</button>`); else cercaFuori();
 });
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#testa')) nienteProposte(); });
+$('q').addEventListener('keydown', e => { if (e.key === 'Escape') nienteProposte(); });
 const opzioni = (v, primo) => (primo ? `<option value="">${primo}</option>` : '') + v.map(([k, t]) => `<option value="${k}">${esc(t)}</option>`).join('');
 $('modulo').tipo.innerHTML = opzioni(Object.entries(TIPI)); $('filtri').tipo.innerHTML = opzioni(Object.entries(TIPI), 'Tutti');
 $('bFiltri').onclick = () => {
@@ -155,12 +183,21 @@ function trovami() {
   });
 }
 function ricevi({ coords: c }) {
-  gps = { lat: c.latitude, lng: c.longitude, acc: c.accuracy };
+  gps = { lat: c.latitude, lng: c.longitude, acc: c.accuracy, t: Date.now() };
   segnoGps ||= L.marker([0, 0], { interactive: false, keyboard: false, zIndexOffset: -500, icon: L.divIcon({ className: 'iosono', iconSize: [18, 18] }) }).addTo(mappa);
   segnoGps.setLatLng(gps);
   return gps;
 }
-$('bQui').onclick = async () => { try { const g = await trovami(); if (posa) posa.mossa = false; mappa.setView(g, Math.max(mappa.getZoom(), posa ? 19 : 17)); } catch (e) { avviso(e.message); } };
+async function tornaQui(b) {
+  const vai = g => { if (posa) { posa.mossa = false; $('q').value = ''; } nienteProposte(); mappa.setView(g, posa ? 19 : Math.max(mappa.getZoom(), 17)); if (posa) aggiornaPosa(); };
+  // subito l'ultima posizione nota, se è di poco fa; mentre si sceglie il punto ci pensa già il GPS acceso ad affinarla
+  if (gps && Date.now() - gps.t < 6e4) { vai(gps); if (guardia != null) return; }
+  b.disabled = true; if (b.id === 'posaQui') b.textContent = 'Cerco dove sei…';
+  try { vai(await trovami()); }
+  catch (e) { avviso(e.message); }
+  finally { b.disabled = false; $('posaQui').textContent = 'Torna dove sono'; }
+}
+$('bQui').onclick = e => tornaQui(e.currentTarget); $('posaQui').onclick = e => tornaQui(e.currentTarget);
 
 /** Scelta del punto: il segno resta al centro e si muove la mappa. fine({punto, muro}) */
 let posa = null;
@@ -197,6 +234,7 @@ function aggiornaPosa() {
 }
 $('posaVicini').onclick = e => { const b = e.target.closest('.vic'); if (b) { posa.muro = posa.muro === b.dataset.m ? null : b.dataset.m; aggiornaPosa(); } };
 function chiudiPosa() {
+  nienteProposte();
   if (guardia != null) navigator.geolocation.clearWatch(guardia); guardia = null; posa = null;
   document.body.classList.remove('inposa'); mappa.getContainer().classList.remove('posa');
   $('posa').hidden = $('mirino').hidden = true; $('q').placeholder = 'Tag, crew, via o città'; $('q').value = filtro.testo;

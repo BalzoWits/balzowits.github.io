@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi } from '../core.js';
+import { readFileSync } from 'node:fs';
+const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
 const d = {
   a: { muro: 'm1', lat: 44.8, lng: 10.3, creato: 1, scattata: T(2026), anno: 1998, tag: 'Né', tipo: 'pezzo', buff: { come: 'coperto' }, citta: 'Parma' },
@@ -21,4 +23,10 @@ test('vicini, distanza, id', () => {
   assert.ok(Math.abs(distanza({ lat: 44.8, lng: 10.3 }, { lat: 44.8001, lng: 10.3 }) - 11.1) < .2);
   assert.deepEqual(vicini(muri(d), { lat: 44.8, lng: 10.3 }).map(w => w.id), ['m1', 'm2']);
   assert.match(nuovoId(), /^[A-Za-z0-9]{20}$/);
+});
+test('località, anche scritte male', () => {
+  const p = q => trovaLuoghi(L, q)[0]?.nome;
+  for (const q of ["Sant'Ilario d'Enza", 'Sant’Ilario d’Enza', 'santilario denza', 'sant ilario d enza', 'Santi Ilaria e Denza', "sant'ilario d"]) assert.equal(p(q), "Sant'Ilario d'Enza", q);
+  assert.equal(p('parma'), 'Parma'); assert.equal(p('bolog'), 'Bologna'); assert.equal(p('reggio emil'), 'Reggio Emilia'); assert.equal(p('roma'), 'Roma'); assert.equal(p('milano'), 'Milano');
+  assert.deepEqual(trovaLuoghi(L, 'pa'), []); assert.deepEqual(trovaLuoghi(L, 'xqzwkjh'), []);
 });

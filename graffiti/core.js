@@ -53,3 +53,27 @@ export const vicini = (tutti, punto, raggio = 30) =>
 
 const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 export const nuovoId = () => Date.now().toString(36).padStart(9, '0') + Array.from(crypto.getRandomValues(new Uint8Array(11)), b => ABC[b % 62]).join('');
+
+/* ---------- località: trovate anche se scritte male («santi ilaria e denza» = Sant'Ilario d'Enza) ---------- */
+const stretto = s => piano(s).replace(/[^a-z0-9]/g, '');
+/** Errori di battitura fra q e l'inizio di n (o n intero), fermandosi oltre `max`. */
+function errori(q, n, max, inizio) {
+  let r = Array.from({ length: n.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= q.length; i++) {
+    const s = [i];
+    for (let j = 1; j <= n.length; j++) s[j] = Math.min(r[j] + 1, s[j - 1] + 1, r[j - 1] + (q[i - 1] !== n[j - 1]));
+    if (Math.min(...s) > max) return Infinity;
+    r = s;
+  }
+  return inizio ? Math.min(...r) : r[n.length];
+}
+/** elenco = [[nome, lat, lng], …] dal più popoloso. Restituisce { nome, lat, lng, err }: err 0 = inizia proprio così. */
+export function trovaLuoghi(elenco, testo, quanti = 4) {
+  const q = stretto(testo); if (q.length < 3) return [];
+  const v = [], max = q.length < 5 ? 0 : Math.min(3, Math.floor(q.length / 5));
+  elenco.forEach(([nome, lat, lng], i) => {
+    const n = stretto(nome), err = n.startsWith(q) ? 0 : max ? Math.min(errori(q, n, max, false), errori(q, n, max, true) + .5) : Infinity;
+    if (err <= max) v.push({ nome, lat, lng, err, i, esatto: n === q });
+  });
+  return v.sort((a, b) => b.esatto - a.esatto || a.err - b.err || a.i - b.i).slice(0, quanti);
+}
