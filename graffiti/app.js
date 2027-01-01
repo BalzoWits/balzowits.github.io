@@ -1,8 +1,8 @@
-import * as D from './dati.js?v=10';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=10';
-import { metti as mettiSfondo } from './sfondo.js?v=10';
-import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=10';
-import { prepara, anteprima } from './foto.js?v=10';
+import * as D from './dati.js?v=11';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, murate, inTesto, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=11';
+import { metti as mettiSfondo } from './sfondo.js?v=11';
+import { foto, ritaglia, ritocca, automatico as ritaglioDi } from './collage.js?v=11';
+import { prepara, anteprima } from './foto.js?v=11';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -475,67 +475,125 @@ function disegnaInfo() {
     if (mu) riempi(bm, mu.tagli);
   }
   if (mu) { bm.querySelector('.azioni span').innerHTML = puoMurata(mu) ? '<button type="button" data-a="murata">Modifica la murata</button>' : ''; bm.querySelectorAll('[data-vai]').forEach(b => { b.setAttribute('aria-current', b.dataset.vai === p.id); }); }
+  const accanto = !mu && conMurate && murataVicina(p);
   const unibile = !mu && conMurate && affiancabili(p).some(x => io && (io.admin || [p.uid, x.p.uid].includes(io.uid)));
   const info = d.querySelector('.info');
   info.innerHTML = `<h2>${p.tag ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : esc(nome(p))}</h2>
     ${p.buff ? `<p class="stato no">${COME[p.buff.come] || 'Non c’è più'}, segnato il ${giorno(p.buff.il)}</p>` : ''}
     ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
     <dl>${righe.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
-    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button>${unibile ? '<button type="button" data-a="murata">Unisci in una murata</button>' : ''}</div>
+    <div class="azioni"><button type="button" data-a="altro" class="forte">Altro pezzo su questo muro</button><button type="button" data-a="buff">${p.buff ? 'C’è ancora' : 'Non c’è più'}</button>${accanto ? '<button type="button" data-a="entra">Aggiungi alla murata qui vicino</button>' : ''}${unibile ? '<button type="button" data-a="murata">Unisci in una murata</button>' : ''}</div>
     <div class="azioni"><a class="bott" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${muro.lat},${muro.lng}">Portami qui</a><button type="button" data-a="condividi">Condividi</button>${mio ? '<button type="button" data-a="modifica">Modifica</button>' : ''}${capo ? '<button type="button" data-a="sposta">Sposta il punto</button>' : ''}${mio ? '<button type="button" data-a="elimina">Elimina</button>' : '<button type="button" data-a="segnala">Segnala</button>'}</div>`;
 }
 $('dMuro').addEventListener('close', () => { if (!$('dMuro').open) history.replaceState(null, '', location.pathname); });
 /* ---------- murate: più pezzi affiancati ---------- */
 /** Riempie le tele `data-tela` con le foto ritagliate. */
-const riempi = (dove, tagli) => dove.querySelectorAll('[data-tela]').forEach(c => foto(D.immagine('foto', c.dataset.tela)).then(i => ritaglia(i, tagli[c.dataset.tela], 900, c), () => null));
+const riempi = (dove, tagli) => dove.querySelectorAll('[data-tela]').forEach(c => foto(D.immagine('foto', c.dataset.tela)).then(i => ritaglia(i, tagli[c.dataset.tela], +c.dataset.max || 900, c), () => null));
 const tela = id => `<canvas data-tela="${esc(id)}" width="200" height="150" role="img" aria-label="${esc(nome(pezzi[id]))}"></canvas>`;
 const puoMurata = m => !!io && (io.admin || io.uid === m.uid);
 /** Pezzi che si possono affiancare a `p`: entro 150 metri e non già in un'altra murata. */
 const affiancabili = (p, mia) => Object.entries(pezzi).filter(([id]) => id !== p.id && (!murataDi(id) || murataDi(id) === mia))
   .map(([id, x]) => ({ p: { ...x, id }, m: distanza(x, p) })).filter(x => x.m <= 150).sort((a, b) => a.m - b.m);
+/** Murata che posso cambiare più vicina a un pezzo sciolto, entro 150 metri: { m, vicino: id }. */
+const murataVicina = p => insiemi.filter(puoMurata).map(m => ({ m, ...m.pezzi.map(id => ({ vicino: id, d: distanza(pezzi[id], p) })).sort((a, b) => a.d - b.d)[0] })).filter(x => x.d <= 150).sort((a, b) => a.d - b.d)[0];
 /** Scelta e ordine dei pezzi. `conId` = pezzo da mettere subito accanto, con tutta la sua murata. */
 function apriMurata(id, conId) {
   const d = $('dMurata'), p = { ...pezzi[id], id }, mia = murataDi(id) || (conId && murataDi(conId)) || null, vic = affiancabili(p, mia);
-  let v = mia ? [...mia.pezzi] : []; const tagli = { ...mia?.tagli };
+  const v = mia ? [...mia.pezzi] : [], tagli = { ...mia?.tagli };
   for (const x of [conId, id]) if (x && !v.includes(x)) v.push(x);
+  let sel = id, cambiata = !mia || v.length !== mia.pezzi.length; // sel = pezzo scelto, su cui agiscono i comandi in basso
+  const tessera = i => d.querySelector(`.posti [data-id="${i}"]`), sbaglio = t => { const e = d.querySelector('.errore[role]'); e.textContent = t; e.hidden = false; };
   const disegna = () => {
-    const altri = vic.filter(x => !v.includes(x.p.id)), voce = i => `${mini({ ...pezzi[i], id: i })}<b>${esc(nome(pezzi[i]))}</b>`;
+    const y = d.scrollTop, altri = vic.filter(x => !v.includes(x.p.id));
     d.innerHTML = `<div class="capo"><h2 id="muTitolo">Murata</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
-      <p>I pezzi nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>
       <div class="fila">${v.map(tela).join('')}</div>
-      <ol class="ordine">${v.map((i, k) => `<li class="doppia">${voce(i)}<span><button type="button" data-su="${k}" aria-label="Sposta a sinistra" ${k ? '' : 'disabled'}>←</button><button type="button" data-giu="${k}" aria-label="Sposta a destra" ${k < v.length - 1 ? '' : 'disabled'}>→</button><button type="button" data-rit="${k}">Ritaglia</button><button type="button" data-via="${k}">Togli</button></span></li>`).join('')}</ol>
-      ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.slice(0, 20).map(x => `<li>${voce(x.p.id)}<small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}" ${v.length < 20 ? '' : 'disabled'}>Aggiungi</button></li>`).join('')}</ul>` : ''}
-      <p class="errore" role="alert" hidden></p>
-      <div class="azioni">${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}<button type="button" class="forte" data-salva ${v.length < 2 ? 'disabled' : ''}>Salva la murata</button></div>`;
-    riempi(d, tagli);
+      <p>Trascina i pezzi per metterli nell’ordine in cui si vedono sul muro, da sinistra a destra.</p>${v.length > 20 ? '<p class="errore">Una murata può avere al massimo 20 pezzi: togline uno.</p>' : ''}
+      <div class="posti">${v.map(i => `<button type="button" data-id="${esc(i)}"><canvas data-tela="${esc(i)}" data-max="300" width="100" height="100" aria-hidden="true"></canvas><b></b><span>${esc(nome(pezzi[i]))}</span></button>`).join('')}</div>
+      <div class="azioni"><button type="button" data-inverti>Inverti l’ordine</button>${mia ? '<button type="button" data-sciogli>Separa i pezzi</button>' : ''}</div>
+      ${altri.length ? `<h3>Pezzi qui vicino</h3><ul class="ordine">${altri.slice(0, 20).map(x => `<li>${mini(x.p)}<b>${esc(nome(x.p))}</b><small>${metri(x.m)}</small><button type="button" data-piu="${esc(x.p.id)}" ${v.length < 20 ? '' : 'disabled'}>Aggiungi</button></li>`).join('')}</ul>` : ''}
+      <div class="barra"><p class="errore" role="alert" hidden></p><div class="scelto"><b></b><label><span class="nas">Posto da sinistra</span><select data-posto></select></label></div>
+      <div class="azioni"><button type="button" data-su aria-label="Sposta a sinistra">←</button><button type="button" data-giu aria-label="Sposta a destra">→</button><button type="button" data-rit>Ritaglia</button><button type="button" data-via>Togli</button></div>
+      <button type="button" class="forte" data-salva ${v.length < 2 || v.length > 20 ? 'disabled' : ''}>Salva la murata</button></div>`;
+    d.querySelector('[data-posto]').innerHTML = v.map((_, j) => `<option value="${j}">${j + 1}° posto</option>`).join('');
+    riempi(d, tagli); ordina(); d.scrollTop = y;
   };
+  /** Rimette tessere e striscia nell'ordine di `v` senza ridisegnare le foto. */
+  const ordina = () => {
+    if (!v.includes(sel)) sel = v[0];
+    const posti = d.querySelector('.posti'), fila = d.querySelector('.fila'), k = v.indexOf(sel);
+    v.forEach((i, n) => {
+      const t = tessera(i), c = fila.querySelector(`[data-tela="${i}"]`);
+      if (posti.children[n] !== t) posti.insertBefore(t, posti.children[n]); if (fila.children[n] !== c) fila.insertBefore(c, fila.children[n]);
+      t.querySelector('b').textContent = n + 1; t.setAttribute('aria-pressed', i === sel); t.setAttribute('aria-label', `${nome(pezzi[i])}, posto ${n + 1}`);
+    });
+    d.querySelector('.scelto b').textContent = sel ? nome(pezzi[sel]) : ''; d.querySelector('[data-posto]').value = k;
+    d.querySelector('[data-su]').disabled = k <= 0; d.querySelector('[data-giu]').disabled = k < 0 || k >= v.length - 1;
+  };
+  const metti = (i, a) => { const da = v.indexOf(i); if (da === a) return; v.splice(a, 0, ...v.splice(da, 1)); cambiata = true; ordina(); };
   const scrivi = async (fa, detto) => {
     d.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    try { await fa(); await ricarica(); d.close(); apri(pezzi[id].muro, id); avviso(detto); }
-    catch (x) { disegna(); const e = d.querySelector('.errore'); e.textContent = `Non salvato. ${x.message}`; e.hidden = false; }
+    try { await fa(); cambiata = false; await ricarica(); d.close(); apri(pezzi[id].muro, id); avviso(detto); }
+    catch (x) { disegna(); sbaglio(`Non salvato. ${x.message}`); }
   };
+  const resta = () => cambiata && mia && !confirm('Chiudere senza salvare le modifiche alla murata?');
+  d.oncancel = e => { if (resta()) e.preventDefault(); };
   d.onclick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
-    const { su, giu, via, piu, rit } = b.dataset, scambia = (a, c) => { [v[a], v[c]] = [v[c], v[a]]; };
-    if ('salva' in b.dataset) {
+    const x = b.dataset, k = v.indexOf(sel);
+    if ('chiudi' in x) { if (resta()) e.stopPropagation(); return; }
+    if (x.id) { sel = x.id; return ordina(); }
+    if ('salva' in x) {
       const mio = mia?.id || v.find(i => io?.admin || pezzi[i].uid === io?.uid);
       return scrivi(() => { if (!mio) throw new Error('Nella murata deve esserci almeno un pezzo aggiunto da te.'); return D.salvaMurata(mio, v, mia?.uid, Object.fromEntries(v.filter(i => tagli[i]).map(i => [i, inTesto(tagli[i])]))); }, 'Murata salvata.');
     }
-    if ('sciogli' in b.dataset) return scrivi(() => D.sciogliMurata(mia.id), 'Pezzi separati.');
-    if (rit) {
-      const q = v[+rit];
-      return foto(D.immagine('foto', q)).then(i => ritocca($('dRitaglio'), i, tagli[q], `Ritaglia ${nome(pezzi[q])}`)).then(t => { if (t) { tagli[q] = t; const y = d.scrollTop; disegna(); d.scrollTop = y; } d.querySelector(`[data-rit="${rit}"]`)?.focus({ preventScroll: true }); },
-        () => { const x = d.querySelector('.errore'); x.textContent = 'La foto non si carica. Riprova tra poco.'; x.hidden = false; });
+    if ('sciogli' in x) return scrivi(() => D.sciogliMurata(mia.id), 'Pezzi separati.');
+    if ('inverti' in x) { v.reverse(); cambiata = true; return ordina(); }
+    if ('su' in x) { metti(sel, k - 1); if (b.disabled) d.querySelector('[data-giu]').focus(); return; }
+    if ('giu' in x) { metti(sel, k + 1); if (b.disabled) d.querySelector('[data-su]').focus(); return; }
+    if ('rit' in x) {
+      const q = sel;
+      return foto(D.immagine('foto', q)).then(i => ritocca($('dRitaglio'), i, tagli[q], `Ritaglia ${nome(pezzi[q])}`)).then(t => { if (t) { tagli[q] = t; cambiata = true; riempi(d, tagli); } b.focus({ preventScroll: true }); }, () => sbaglio('La foto non si carica. Riprova tra poco.'));
     }
-    if (su) scambia(+su, +su - 1); else if (giu) scambia(+giu, +giu + 1); else if (via) v.splice(+via, 1); else if (piu) v.push(piu); else return;
-    const y = d.scrollTop; disegna(); d.scrollTop = y;
-    // il fuoco resta sul pezzo spostato
-    if (su || giu) { const k = su ? +su - 1 : +giu + 1, t = d.querySelector(`[data-${su ? 'su' : 'giu'}="${k}"]`); (t.disabled ? d.querySelector(`[data-${su ? 'giu' : 'su'}="${k}"]`) : t).focus({ preventScroll: true }); }
+    if ('via' in x) { if (!v.length) return; v.splice(k, 1); sel = v[Math.min(k, v.length - 1)]; } else if (x.piu) { v.push(x.piu); sel = x.piu; } else return;
+    cambiata = true; disegna();
   };
-  disegna(); d.showModal();
+  d.onchange = e => { if ('posto' in e.target.dataset && sel) metti(sel, +e.target.value); };
+  // trascinare: la tessera segue il dito e le altre si spostano; vicino ai bordi la pagina scorre
+  d.onpointerdown = e => {
+    const t = e.target.closest('.posti [data-id]'); if (!t || e.button || !e.isPrimary) return;
+    const posti = t.parentElement, i = t.dataset.id, x0 = e.clientX, y0 = e.clientY; let x = x0, y = y0, copia = null, giro = 0;
+    const sopra = () => {
+      const u = document.elementsFromPoint(x, y).map(n => n.closest?.('.posti [data-id]')).find(n => n && n !== copia);
+      if (u && u !== t) metti(i, v.indexOf(u.dataset.id));
+    };
+    const scorri = () => {
+      const r = d.getBoundingClientRect(), fondo = d.querySelector('.barra').getBoundingClientRect().top, s = y < r.top + 50 ? -9 : y > fondo - 30 ? 9 : 0;
+      if (s) { d.scrollTop += s; sopra(); } giro = requestAnimationFrame(scorri);
+    };
+    const muovi = m => {
+      if (m.pointerId !== e.pointerId) return; x = m.clientX; y = m.clientY;
+      if (!copia) {
+        if (Math.hypot(x - x0, y - y0) < 7) return;
+        sel = i; ordina();
+        const r = t.getBoundingClientRect(); copia = t.cloneNode(true); copia.className = 'copia'; copia.removeAttribute('data-id'); copia.setAttribute('aria-hidden', 'true'); copia.tabIndex = -1;
+        Object.assign(copia.style, { width: `${r.width}px`, height: `${r.height}px`, left: `${r.left}px`, top: `${r.top}px` });
+        copia.querySelector('canvas').getContext('2d').drawImage(t.querySelector('canvas'), 0, 0); // la copia di una tela nasce vuota
+        d.append(copia); t.classList.add('presa'); posti.setPointerCapture(e.pointerId); scorri();
+      }
+      copia.style.transform = `translate(${x - x0}px,${y - y0}px) scale(1.06)`; sopra();
+    };
+    const fine = m => {
+      if (m.pointerId !== e.pointerId) return;
+      removeEventListener('pointermove', muovi); removeEventListener('pointerup', fine); removeEventListener('pointercancel', fine);
+      cancelAnimationFrame(giro); copia?.remove(); t.classList.remove('presa');
+    };
+    addEventListener('pointermove', muovi); addEventListener('pointerup', fine); addEventListener('pointercancel', fine);
+  };
+  disegna(); d.showModal(); if (v.length > 4) tessera(sel).scrollIntoView({ block: 'center' });
 }
 const AZIONI = {
   murata(p) { apriMurata(p.id); },
+  entra(p) { apriMurata(p.id, murataVicina(p).vicino); },
   intera(p) { return vediMurata(murataDi(p.id)); },
   async altro(p, w) { $('dMuro').close(); apriModulo({ muro: w.id }); },
   async buff(p, w) {
