@@ -1,6 +1,7 @@
-import * as D from './dati.js?v=5';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme } from './core.js?v=5';
-import { prepara } from './foto.js?v=5';
+import * as D from './dati.js?v=6';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme } from './core.js?v=6';
+import { metti as mettiSfondo } from './sfondo.js?v=6';
+import { prepara } from './foto.js?v=6';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -24,7 +25,8 @@ const vista = mem.leggi('vista');
 const mappa = L.map('mappa', { zoomControl: false, maxZoom: 20, minZoom: 3, worldCopyJump: true }).setView(vista?.c || [42.6, 12.5], vista?.z || 6);
 L.control.zoom({ position: 'topright', zoomInTitle: 'Ingrandisci', zoomOutTitle: 'Riduci' }).addTo(mappa);
 mappa.attributionControl.setPrefix(false).setPosition('bottomleft');
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, maxNativeZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://www.geonames.org">GeoNames</a>' }).addTo(mappa);
+mappa.attributionControl.addAttribution('<a href="https://www.geonames.org">GeoNames</a>');
+mettiSfondo(mappa, L);
 const gruppo = L.markerClusterGroup({
   maxClusterRadius: 56, showCoverageOnHover: false, spiderfyOnMaxZoom: true,
   iconCreateFunction: c => L.divIcon({ className: 'grappolo', html: String(c.getChildCount()), iconSize: [46, 46] }),
@@ -69,7 +71,7 @@ function mostraVista(v) { document.body.dataset.vista = v; $('viste').querySelec
 $('viste').addEventListener('click', e => { if (e.target.dataset.v) mostraVista(e.target.dataset.v); });
 
 /* ---------- ricerca e filtri ---------- */
-let tq, giro = 0;
+let tq, giro = 0, arrivo = null; // arrivo = segno sul luogo cercato
 function proponi(voci, coda = '') {
   const u = $('proposte');
   u.innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}"><span>${esc(v.nome)}</span>${v.cosa ? `<small>${esc(v.cosa)}${v.n ? `, ${v.n === 1 ? '1 pezzo' : v.n + ' pezzi'}` : ''}</small>` : ''}</button>`).join('') + coda;
@@ -81,7 +83,10 @@ function vaiA(l) {
   nienteProposte(); clearTimeout(tq); $('q').blur();
   if (l.n) { $('q').value = filtro.testo = l.nome; ridisegna(); return inquadra(); } // tag o crew
   if (posa) { posa.mossa = true; $('q').value = l.nome.split(',')[0]; } else { filtro.testo = ''; $('q').value = ''; ridisegna(); mostraVista('mappa'); }
-  if (l.limiti) mappa.fitBounds(l.limiti, { maxZoom: 18 }); else mappa.setView(l, l.zoom || 18);
+  // subito e senza animazione: così niente la interrompe a metà (tastiera che si chiude, GPS)
+  if (l.limiti) mappa.fitBounds(l.limiti, { maxZoom: 18, animate: false }); else mappa.setView(l, l.zoom || 18, { animate: false });
+  arrivo?.remove(); arrivo = null;
+  if (!posa) arrivo = L.circleMarker(l, { radius: 9, weight: 3, color: '#fff', fillColor: '#d92f4b', fillOpacity: 1, interactive: false }).bindTooltip(esc(l.nome.split(',')[0]), { permanent: true, direction: 'top', offset: [0, -10], className: 'arrivo' }).addTo(mappa);
 }
 async function paesi(q) { return trovaLuoghi(await D.luoghi(), q).map(l => ({ ...l, zoom: 15, cosa: 'Paese' })); }
 async function cercaFuori() {
@@ -209,6 +214,7 @@ $('bQui').onclick = e => tornaQui(e.currentTarget); $('posaQui').onclick = e => 
 /** Scelta del punto: il segno resta al centro e si muove la mappa. fine({punto, muro}) */
 let posa = null;
 function scegliPunto({ titolo, partenza, vicino, fine, annulla }) {
+  arrivo?.remove(); arrivo = null;
   posa = { fine, annulla, vicino, muro: null, mossa: !!partenza };
   document.body.classList.add('inposa'); mappa.getContainer().classList.add('posa');
   mostraVista('mappa'); $('posaTitolo').textContent = titolo; $('posa').hidden = false; $('mirino').hidden = false;
@@ -400,7 +406,10 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && Da
 const daLink = () => { const p = pezzi[location.hash.match(/^#p=([A-Za-z0-9]+)$/)?.[1]]; if (!p) return false; mappa.setView([p.lat, p.lng], 18); apri(p.muro, location.hash.slice(3)); return true; };
 addEventListener('hashchange', daLink);
 const conLink = location.hash.startsWith('#p=');
-if (!conLink) trovami().then(g => { if (!posa) mappa.setView(g, 16); }, () => { /* si resta sull'ultima zona vista */ });
+// il GPS può rispondere dopo diversi secondi: se intanto si è già toccato qualcosa, la mappa non si sposta da sola
+let usata = false;
+for (const t of ['pointerdown', 'keydown', 'wheel']) addEventListener(t, () => { usata = true; }, { capture: true, once: true, passive: true });
+if (!conLink) trovami().then(g => { if (!posa && !usata) mappa.setView(g, 16); }, () => { /* si resta sull'ultima zona vista */ });
 await ricarica();
 if (conLink && attivo && !daLink()) { history.replaceState(null, '', location.pathname); avviso('Questo pezzo non è più sulla mappa.'); }
 accendi();

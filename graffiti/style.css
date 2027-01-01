@@ -1,4 +1,4 @@
-/* Cemento grigio e un solo colore: sulla mappa il colore lo portano le foto. Chi non c'è più ha la mano di grigio del rullo. */
+/* Interfaccia grigio cemento con un solo colore; la mappa invece è a colori (richiesta dell'utente, sfondo.js). Chi non c'è più ha la mano di grigio del rullo. */
 :root{color-scheme:light dark;--carta:light-dark(#f1f1ee,#17181a);--ink:light-dark(#17181a,#f1f1ee);--soft:light-dark(#5a5c60,#a9abb0);--line:light-dark(#cfcfca,#3a3c40);--campo:light-dark(#fff,#222427);--acc:light-dark(#2b35d8,#a5adff);--suacc:light-dark(#fff,#12143a);--rullo:light-dark(#a7a8a4,#6f7175);--err:light-dark(#b3202a,#ff9a9a);--su:env(safe-area-inset-top,0px);--giu:env(safe-area-inset-bottom,0px)}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -19,7 +19,7 @@ small{color:var(--soft);font-size:14px;font-weight:400}
 #viste button{flex:1;border:0;border-radius:0;background:none}#viste [aria-pressed=true]{background:var(--ink);color:var(--carta)}
 main{position:relative;min-height:0;display:grid}
 #campo,#galleria{grid-area:1/1;min-height:0}#campo{position:relative;isolation:isolate}
-#mappa{position:absolute;inset:0;background:light-dark(#dededa,#26282b);font:inherit}
+#mappa{position:absolute;inset:0;background:light-dark(#f7f6f2,#1f262e);font:inherit}
 #galleria{overflow:auto;background:var(--carta);z-index:2;padding:12px 12px calc(96px + var(--giu))}
 [data-vista=mappa] #galleria{visibility:hidden}
 #conta{color:var(--soft);margin-bottom:10px}
@@ -32,7 +32,7 @@ main{position:relative;min-height:0;display:grid}
 .via img{filter:grayscale(1) contrast(.8)}
 .via::after{content:"";position:absolute;left:-4%;right:-4%;top:54%;height:30%;background:var(--rullo);transform:rotate(-5deg);opacity:.93}
 
-.leaflet-container{font:inherit}.leaflet-tile-pane{filter:grayscale(1) contrast(.92) brightness(1.04)}
+.leaflet-container{font:inherit}
 .leaflet-control-attribution{font-size:11px}.leaflet-container .leaflet-control-attribution{background:var(--carta);color:var(--soft)}.leaflet-container .leaflet-control-attribution a{color:inherit;text-decoration:underline}
 .leaflet-bar a,.leaflet-bar a:hover{background:var(--campo);color:var(--ink);border-color:var(--line)}
 .spillo{background:none;border:0}.spillo .im{width:58px;height:58px;border:3px solid var(--carta);border-radius:5px;box-shadow:0 2px 7px #0006}
@@ -42,7 +42,8 @@ main{position:relative;min-height:0;display:grid}
 .grappolo{border-radius:5px;font-size:17px;font-stretch:115%;box-shadow:0 2px 7px #0006;border:3px solid var(--carta)}
 .leaflet-marker-icon:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 .iosono{border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 0 0 1px #0005}
-@media(prefers-color-scheme:dark){.leaflet-tile-pane{filter:grayscale(1) invert(.9) contrast(.85)}}
+@media(prefers-color-scheme:dark){.riserva{filter:invert(.9) hue-rotate(180deg) contrast(.85)}}
+.arrivo{background:var(--ink);color:var(--carta);border:0;font-size:15px;font-weight:650;padding:5px 10px;border-radius:5px;box-shadow:0 2px 7px #0006}.arrivo::before{border-top-color:var(--ink)!important}
 #mirino{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:900;pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
 .posa .leaflet-marker-pane{opacity:.55;pointer-events:none}.posa .spillo{pointer-events:none!important}
 #bQui{position:absolute;right:12px;bottom:calc(88px + var(--giu));z-index:900;width:52px;height:52px;padding:0;border-radius:50%}
