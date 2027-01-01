@@ -139,3 +139,13 @@ for (const g of [0, 2, -3]) test(`foglio a quadretti su tavolo scuro, asse diseg
   assert.equal(d.kind, 'carta'); assert.equal(d.only, 'sinistra'); assert(Math.abs(Math.abs(d.tilt) - Math.abs(g)) < .5, d.tilt); assert(Math.abs(d.axis - 290) < 5, d.axis);
   if (!g) assert(errore(d, { side: d.only }) < 8, errore(d, { side: d.only }));
 });
+
+test('levigatura: toglie il tremolio e tiene gli spigoli', () => {
+  const base = C.resample([[40, 0], [40, 50], [70, 52], [70, 100], [50, 150]]);
+  const mosso = C.resample(base.map(([r, z], i) => [r + .6 * Math.sin(i * .9) + .4 * Math.sin(i * 2.3), z + .5 * Math.sin(i * 1.7)]));
+  const scarto = p => Math.sqrt(p.reduce((s, q) => s + Math.min(...base.map(b => Math.hypot(b[0] - q[0], b[1] - q[1]))) ** 2, 0) / p.length);
+  const si = C.smooth(mosso, 45, true), no = C.smooth(mosso, 45, false);
+  assert.equal(C.corners(mosso).length, 2); assert.equal(si.length, 400);
+  assert(scarto(si) < scarto(mosso) * .75, `${scarto(si)} ${scarto(mosso)}`); assert(scarto(si) < scarto(no) * .6, `${scarto(si)} ${scarto(no)}`);
+});
+test('una curva morbida non è uno spigolo', () => assert.equal(C.corners(FORME.anfora).length, 0));

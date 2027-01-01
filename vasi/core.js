@@ -20,10 +20,42 @@ export function resample(pts, n = N) {
   return out;
 }
 
-// levigatura gaussiana con gli estremi fermi; 0 = linea identica
-export function smooth(pts, amount) {
+// spigoli voluti: dove la linea gira di colpo, non in una curva
+const SHARP = .7;
+export function corners(pts) {
+  const n = pts.length, w = Math.round(n * .03), turn = new Float64Array(n), out = [];
+  const angle = (i, w) => {
+    const a = [pts[i][0] - pts[i - w][0], pts[i][1] - pts[i - w][1]], b = [pts[i + w][0] - pts[i][0], pts[i + w][1] - pts[i][1]];
+    return Math.abs(Math.atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]));
+  };
+  for (let i = w; i < n - w; i++) turn[i] = angle(i, w);
+  for (let i = w; i < n - w; i++) {
+    if (turn[i] < .9) continue;
+    let top = true; for (let k = i - w; k <= i + w; k++) if (turn[k] > turn[i] || (turn[k] === turn[i] && k < i)) top = false;
+    // in una curva, guardando più da vicino, l'angolo si dimezza; in uno spigolo resta
+    if (top && angle(i, w >> 1) > turn[i] * SHARP) out.push(i);
+  }
+  return out;
+}
+
+// toglie il tremolio; 0 = linea identica. Con keep gli spigoli restano fermi e si leviga solo fra l'uno e l'altro
+export function smooth(pts, amount, keep = false) {
+  const cut = amount > 0 && keep ? [0, ...corners(pts), pts.length - 1] : [0, pts.length - 1], out = [];
+  for (let k = 1; k < cut.length; k++) out.push(...gauss(pts.slice(cut[k - 1], cut[k] + 1), amount, pts.length).slice(k > 1 ? 1 : 0));
+  return out;
+}
+
+// due passate: la seconda restituisce l'ampiezza che la prima toglie a pance e strozzature
+function gauss(pts, amount, total) {
+  const a = blur(pts, amount, total);
+  if (amount <= 0) return a;
+  const d = blur(pts.map((p, i) => [p[0] - a[i][0], p[1] - a[i][1]]), amount, total);
+  return a.map((p, i) => [p[0] + d[i][0], p[1] + d[i][1]]);
+}
+
+function blur(pts, amount, total) {
   if (amount <= 0) return pts.map(p => [...p]);
-  const n = pts.length, s = (amount / 100) ** 1.5 * n / 10, w = Math.min(n - 1, Math.ceil(s * 3));
+  const n = pts.length, s = (amount / 100) ** 1.5 * total / 8, w = Math.min(n - 1, Math.ceil(s * 3));
   const ker = Array.from({ length: w + 1 }, (_, i) => Math.exp(-i * i / (2 * s * s)));
   const sum = ker.reduce((a, b) => a + b) * 2 - 1;
   const at = (i, c) => i < 0 ? 2 * pts[0][c] - pts[-i][c] : i >= n ? 2 * pts[n - 1][c] - pts[2 * (n - 1) - i][c] : pts[i][c];
@@ -34,7 +66,7 @@ export function smooth(pts, amount) {
   }));
 }
 
-export const curveOf = s => smooth(s.base, s.smooth).map((p, i) => [Math.max(0, p[0] + s.off[i][0]), p[1] + s.off[i][1]]);
+export const curveOf = s => smooth(s.base, s.smooth, s.corners).map((p, i) => [Math.max(0, p[0] + s.off[i][0]), p[1] + s.off[i][1]]);
 
 // i punti più importanti della linea (Visvalingam), da usare come maniglie
 export function handles(pts, n) {

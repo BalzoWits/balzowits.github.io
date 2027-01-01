@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import * as C from './core.js?v=2';
-import { detect, profile } from './trace.js?v=2';
+import * as C from './core.js?v=3';
+import { detect, profile } from './trace.js?v=3';
 
 const $ = id => document.getElementById(id), body = document.body;
 const KEY = 'vasi-v1', BED = 250; // lato del piatto di stampa, mm
@@ -9,7 +9,7 @@ const small = matchMedia('(max-width:900px)'), calm = matchMedia('(prefers-reduc
 const num = (v, d = 1) => v.toLocaleString('it-IT', { maximumFractionDigits: d });
 const clone = o => JSON.parse(JSON.stringify(o));
 
-const PAR = { smooth: 0, pts: 8, wall: 2, floor: 3, hole: 0, solid: false, lock: true };
+const PAR = { smooth: 0, corners: true, pts: 8, wall: 2, floor: 3, hole: 0, solid: false, lock: true };
 let S = null;            // vaso: { base, off, ...PAR }
 let bg = null;           // foto dietro la linea: { img, ax, by, kr, kz } (mm per pixel)
 let cur = [], idx = [], sec = null;
@@ -51,10 +51,10 @@ let saveT; function store() { if (S) try { localStorage.setItem(KEY, snap()); } 
 function save() { clearTimeout(saveT); saveT = setTimeout(store, 400); }
 addEventListener('pagehide', store);
 
-function begin(pts, H) { // pts [r, z] dal basso; H altezza in mm
+function begin(pts, H, line = {}) { // pts [r, z] dal basso; H altezza in mm
   const z0 = Math.min(...pts.map(p => p[1])), z1 = Math.max(...pts.map(p => p[1])), k = H / (z1 - z0);
   const base = C.resample(pts.map(p => [p[0] * k, (p[1] - z0) * k]));
-  S = { ...PAR, ...(S ? { wall: S.wall, floor: S.floor, hole: S.hole, solid: S.solid } : {}), base, off: base.map(() => [0, 0]), scale: [1, 1] };
+  S = { ...PAR, ...(S ? { wall: S.wall, floor: S.floor, hole: S.hole, solid: S.solid } : {}), ...line, base, off: base.map(() => [0, 0]), scale: [1, 1] };
   past = []; future = []; tool = 'move';
   refresh(true);
   return { k, z0 };
@@ -82,7 +82,7 @@ function panel() {
   const b = bounds();
   if (document.activeElement !== $('h')) $('h').value = Math.round(b.h * 10) / 10;
   if (document.activeElement !== $('w')) $('w').value = Math.round(b.w * 10) / 10;
-  $('lock').checked = S.lock;
+  $('lock').checked = S.lock; $('corners').checked = S.corners; $('corners').disabled = !S.smooth;
   for (const x of $('mode').children) x.setAttribute('aria-pressed', !!+x.dataset.v === S.solid);
   $('walls').hidden = S.solid; $('solidnote').hidden = !S.solid;
   $('t-move').setAttribute('aria-pressed', tool === 'move'); $('t-draw').setAttribute('aria-pressed', tool === 'draw');
@@ -121,6 +121,7 @@ for (const k of ['h', 'w']) $(k).addEventListener('change', () => {
   if (S.lock) rescale(f, f); else k === 'h' ? rescale(1, f) : rescale(f, 1);
   $(k).blur(); refresh(); fit(); paint(); frame3d();
 });
+$('corners').onchange = () => { remember(); S.corners = $('corners').checked; refresh(true); paint(); draw3d(); };
 $('lock').onchange = () => { S.lock = $('lock').checked; save(); };
 $('mode').onclick = e => { const b = e.target.closest('button'); if (!b) return; remember(); S.solid = !!+b.dataset.v; refresh(); paint(); draw3d(); };
 $('t-move').onclick = () => { tool = 'move'; panel(); hint(); paint(); };
@@ -283,7 +284,7 @@ async function openPhoto(file) {
   const k = Math.min(1, 1000 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
-  ph = { src: c, ...PHOTO, sens: 50, kind: 'auto', side: 'media', auto: true, user: {} };
+  ph = { src: c, ...PHOTO, sens: 50, kind: 'auto', side: 'media', smooth: 0, corners: true, auto: true, user: {} };
   $('starterr').textContent = ''; bg = null;
   look(); step('photo');
 }
@@ -312,6 +313,7 @@ function photoPanel() {
   $('sens').value = ph.sens; $('sens-o').textContent = ph.sens + '%'; $('rot').value = ph.rot; $('rot-o').textContent = num(ph.rot) + '°';
   for (const k of ['light', 'contrast', 'shadow']) { $(k).value = ph[k]; $(k + '-o').textContent = (ph[k] > 0 ? '+' : '') + ph[k]; }
   $('reset').disabled = Object.keys(PHOTO).every(k => !ph[k]);
+  $('psmooth').value = ph.smooth; $('psmooth-o').textContent = RANGES.smooth(ph.smooth); $('pcorners').checked = ph.corners; $('pcorners').disabled = !ph.smooth;
   $('use').disabled = !d;
   hint(d ? (d.half ? 'Ho trovato una sola linea: porta l’asse tratteggiato al centro del vaso.' : '') : 'Non trovo il contorno: regola luminosità e contrasto, o ricalcalo a mano.');
 }
@@ -324,10 +326,10 @@ function paintPhoto() {
   g.drawImage(ph.img, v.x, v.y, w, h);
   const line = (x0, y0, x1, y1, on) => { for (const [c, l] of [['#fff', on ? 7 : 5], ['#243f9e', on ? 4 : 2]]) { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); } };
   if (ph.d) {
-    const b = Math.min(ph.d.y1, Math.round(ph.bottom));
+    const b = Math.min(ph.d.y1, Math.round(ph.bottom)), line = C.smooth(C.resample(profile(ph.d, ph)), ph.smooth, ph.corners);
     for (const sign of [1, -1]) for (const [c, l] of [['#fff', 7], ['#e0453a', 3.5]]) {
       g.strokeStyle = c; g.lineWidth = l; g.beginPath();
-      profile(ph.d, ph).forEach(([r, z], i) => g[i ? 'lineTo' : 'moveTo'](px(ph.axis + sign * r), py(b - z))); g.stroke();
+      line.forEach(([r, z], i) => g[i ? 'lineTo' : 'moveTo'](px(ph.axis + sign * r), py(b - z))); g.stroke();
     }
   }
   g.setLineDash([10, 6]); line(px(ph.axis), v.y, px(ph.axis), v.y + h, ph.grab === 'axis'); g.setLineDash([]);
@@ -354,6 +356,8 @@ function movePhoto(p) {
 }
 let lookT; const relook = () => { clearTimeout(lookT); photoPanel(); lookT = setTimeout(() => { if (body.dataset.step === 'photo') { look(); paint(); } }, 90); };
 $('sens').oninput = () => { ph.sens = +$('sens').value; relook(); };
+$('psmooth').oninput = () => { ph.smooth = +$('psmooth').value; photoPanel(); paint(); };
+$('pcorners').onchange = () => { ph.corners = $('pcorners').checked; paint(); };
 $('rot').oninput = () => { ph.rot = +$('rot').value; ph.auto = false; ph.user = {}; relook(); };
 for (const k of ['light', 'contrast', 'shadow']) $(k).oninput = () => { ph[k] = +$(k).value; relook(); };
 $('rot-l').onclick = () => quarter(-1); $('rot-r').onclick = () => quarter(1);
@@ -361,7 +365,7 @@ $('reset').onclick = () => { Object.assign(ph, PHOTO, { auto: false, user: {} })
 $('kind').onclick = e => { const b = e.target.closest('button'); if (b) { ph.kind = b.dataset.v; ph.user = {}; look(); paint(); } };
 $('side').onclick = e => { const b = e.target.closest('button'); if (b) { ph.side = b.dataset.v; photoPanel(); paint(); } };
 $('use').onclick = () => {
-  const by = Math.min(ph.d.y1, Math.round(ph.bottom)), { k } = begin(profile(ph.d, ph), 150);
+  const by = Math.min(ph.d.y1, Math.round(ph.bottom)), { k } = begin(profile(ph.d, ph), 150, { smooth: ph.smooth, corners: ph.corners });
   bg = { img: ph.img, ax: ph.axis, by, kr: k, kz: k };
   step('edit'); frame3d(); if (small.matches) tab('line'); else spin();
 };
@@ -379,7 +383,7 @@ $('demo').onclick = () => {
 };
 $('resume').onclick = () => { if (!S) { S = saved; refresh(true); } step('edit'); tab(small.matches ? 'vase' : 'line'); frame3d(); };
 let saved = null;
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.base?.length === C.N && s.off?.length === C.N) { saved = { ...PAR, scale: [1, 1], ...s }; $('resume').hidden = false; } } catch { /* nessun vaso salvato */ }
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s?.base?.length === C.N && s.off?.length === C.N) { saved = { ...PAR, corners: false, scale: [1, 1], ...s }; $('resume').hidden = false; } } catch { /* nessun vaso salvato */ }
 
 // ---------- 3D
 const SEG = 180;
