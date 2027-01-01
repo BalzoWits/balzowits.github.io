@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme } from '../core.js';
 import { readFileSync } from 'node:fs';
 const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
@@ -29,4 +29,9 @@ test('località, anche scritte male', () => {
   for (const q of ["Sant'Ilario d'Enza", 'Sant’Ilario d’Enza', 'santilario denza', 'sant ilario d enza', 'Santi Ilaria e Denza', "sant'ilario d"]) assert.equal(p(q), "Sant'Ilario d'Enza", q);
   assert.equal(p('parma'), 'Parma'); assert.equal(p('bolog'), 'Bologna'); assert.equal(p('reggio emil'), 'Reggio Emilia'); assert.equal(p('roma'), 'Roma'); assert.equal(p('milano'), 'Milano');
   assert.deepEqual(trovaLuoghi(L, 'pa'), []); assert.deepEqual(trovaLuoghi(L, 'xqzwkjh'), []);
+});
+test('tag e crew mentre si scrive', () => {
+  const m = muri({ ...d, e: { ...d.b, muro: 'm3', tag: 'oca', crew: 'I Neri' } });
+  assert.deepEqual(trovaFirme(m, 'oc'), [{ nome: 'Oca', cosa: 'Tag', n: 2 }]);
+  assert.deepEqual(trovaFirme(m, 'ne').map(x => x.cosa + x.nome), ['CrewI Neri', 'TagNé']); assert.deepEqual(trovaFirme(m, ''), []);
 });

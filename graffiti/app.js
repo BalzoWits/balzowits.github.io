@@ -1,6 +1,6 @@
-import * as D from './dati.js?v=4';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi } from './core.js?v=4';
-import { prepara } from './foto.js?v=4';
+import * as D from './dati.js?v=5';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme } from './core.js?v=5';
+import { prepara } from './foto.js?v=5';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -72,17 +72,18 @@ $('viste').addEventListener('click', e => { if (e.target.dataset.v) mostraVista(
 let tq, giro = 0;
 function proponi(voci, coda = '') {
   const u = $('proposte');
-  u.innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}">${esc(v.nome)}</button>`).join('') + coda;
+  u.innerHTML = voci.map((v, i) => `<button type="button" data-i="${i}"><span>${esc(v.nome)}</span>${v.cosa ? `<small>${esc(v.cosa)}${v.n ? `, ${v.n === 1 ? '1 pezzo' : v.n + ' pezzi'}` : ''}</small>` : ''}</button>`).join('') + coda;
   u.hidden = !u.innerHTML;
   u.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.i) vaiA(voci[b.dataset.i]); else cercaFuori(); };
 }
 const nienteProposte = () => { giro++; proponi([]); };
 function vaiA(l) {
   nienteProposte(); clearTimeout(tq); $('q').blur();
+  if (l.n) { $('q').value = filtro.testo = l.nome; ridisegna(); return inquadra(); } // tag o crew
   if (posa) { posa.mossa = true; $('q').value = l.nome.split(',')[0]; } else { filtro.testo = ''; $('q').value = ''; ridisegna(); mostraVista('mappa'); }
   if (l.limiti) mappa.fitBounds(l.limiti, { maxZoom: 18 }); else mappa.setView(l, l.zoom || 18);
 }
-async function paesi(q) { return trovaLuoghi(await D.luoghi(), q).map(l => ({ ...l, zoom: 15 })); }
+async function paesi(q) { return trovaLuoghi(await D.luoghi(), q).map(l => ({ ...l, zoom: 15, cosa: 'Paese' })); }
 async function cercaFuori() {
   const q = $('q').value.trim(), g = ++giro; if (!q) return;
   proponi([], '<p>Cerco…</p>');
@@ -97,8 +98,14 @@ $('q').addEventListener('input', () => {
   tq = setTimeout(async () => {
     const q = $('q').value.trim();
     if (!posa) { filtro.testo = q; ridisegna(); }
-    const v = await paesi(q); if (g !== giro) return;
-    proponi(v, q.length > 2 ? `<button type="button" class="fuori">Cerca «${esc(q)}» tra vie e luoghi</button>` : '');
+    const firme = posa ? [] : trovaFirme(tutti, q), fuori = q.length > 2 ? `<button type="button" class="fuori">Cerca «${esc(q)}» tra vie e luoghi</button>` : '';
+    const v = [...firme, ...await paesi(q)]; if (g !== giro) return;
+    proponi(v, fuori);
+    if (q.length < 4) return;
+    // le vie arrivano da internet: si aggiungono in fondo, così quello che si sta per toccare non si sposta
+    const vie = await D.suggerisci(q, mappa.getCenter().wrap()); if (g !== giro) return;
+    const nuove = vie.filter(l => !v.some(x => x.zoom && distanza(x, l) < 3000 && l.nome.startsWith(x.nome))).map(l => ({ ...l, cosa: 'Via o luogo' })).slice(0, 5);
+    if (nuove.length) proponi([...v, ...nuove], fuori);
   }, 250);
 });
 $('cerca').addEventListener('submit', async e => {

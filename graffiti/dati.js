@@ -2,7 +2,7 @@
 // Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
 // L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
-import { firebaseConfig, ARCHIVIO } from './config.js?v=4';
+import { firebaseConfig, ARCHIVIO } from './config.js?v=5';
 const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
@@ -105,10 +105,10 @@ export const segnala = async (id, testo) => { await identita(); return chiama('P
 export const segnalazioni = () => chiama('GET', 'segnalazioni', undefined, true);
 export const chiudiSegnalazione = id => chiama('DELETE', `segnalazioni/${id}`, undefined, true);
 
-// Vie e luoghi: Nominatim e, se non risponde o non trova, Photon (stessi dati di OpenStreetMap). Mai mentre si scrive:
-// Nominatim lo vieta. I paesi italiani invece sono in luoghi.json (GeoNames) e si cercano sul dispositivo.
+// Vie e luoghi: mentre si scrive si usa Photon, che lo permette; Nominatim lo vieta, quindi solo quando si preme «Cerca»
+// (con Photon di riserva). Stessi dati di OpenStreetMap. I paesi italiani invece sono in luoghi.json (GeoNames) e si cercano sul dispositivo.
 const NOM = 'https://nominatim.openstreetmap.org/', PHO = 'https://photon.komoot.io/';
-const prendi = async url => { const r = await fetch(url, { signal: AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(`errore ${r.status}`); return r.json(); };
+const prendi = async (url, ferma) => { const r = await fetch(url, { signal: ferma && AbortSignal.any ? AbortSignal.any([ferma, AbortSignal.timeout(6000)]) : ferma || AbortSignal.timeout(6000) }); if (!r.ok) throw new Error(`errore ${r.status}`); return r.json(); };
 const taglia = (via, citta) => ({ via: (via || '').slice(0, 120), citta: (citta || '').slice(0, 80) });
 export async function indirizzo({ lat, lng }) {
   try {
@@ -118,15 +118,27 @@ export async function indirizzo({ lat, lng }) {
   try { const p = (await prendi(`${PHO}reverse?lat=${lat}&lon=${lng}`)).features?.[0]?.properties || {}; return taglia(p.street || p.name, p.city || p.town || p.village); } catch { return taglia(); }
 }
 let elenco;
-export const luoghi = () => elenco ||= prendi('luoghi.json?v=4').catch(() => { elenco = null; return []; });
+export const luoghi = () => elenco ||= prendi('luoghi.json?v=5').catch(() => { elenco = null; return []; });
+const photon = async (q, { lat, lng }, ferma) => {
+  const visti = new Set();
+  return (await prendi(`${PHO}api/?limit=6&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&q=${encodeURIComponent(q)}`, ferma)).features.map(({ properties: p, geometry: g }) => {
+    const via = [p.street, p.housenumber].filter(Boolean).join(' ');
+    return { nome: [...new Set([p.name || via, p.name && via, p.city, p.county || p.state, p.countrycode !== 'IT' && p.country].filter(Boolean))].join(', '), lat: g.coordinates[1], lng: g.coordinates[0] };
+  }).filter(l => l.nome && !visti.has(l.nome) && visti.add(l.nome));
+};
+let prima;
+/** Suggerimenti mentre si scrive: la richiesta nuova ferma quella vecchia. Se il servizio non risponde, nessun suggerimento. */
+export async function suggerisci(q, punto) {
+  prima?.abort(); prima = new AbortController();
+  return photon(q.replace(/[’‘`´]/g, "'"), punto, prima.signal).catch(() => []);
+}
 /** [{ nome, lat, lng, limiti? }]. `q` in posizione: prima i risultati vicino alla mappa che si sta guardando. */
 export async function cercaLuogo(q, { lat, lng }) {
   q = q.replace(/[’‘`´]/g, "'");
   const prove = [
     async () => (await prendi(`${NOM}search?format=jsonv2&limit=5&accept-language=it&viewbox=${lng - .5},${lat + .4},${lng + .5},${lat - .4}&q=${encodeURIComponent(q)}`))
       .map(l => ({ nome: l.display_name, lat: +l.lat, lng: +l.lon, limiti: [[+l.boundingbox[0], +l.boundingbox[2]], [+l.boundingbox[1], +l.boundingbox[3]]] })),
-    async () => (await prendi(`${PHO}api/?limit=5&lat=${lat}&lon=${lng}&q=${encodeURIComponent(q)}`)).features
-      .map(({ properties: p, geometry: g }) => ({ nome: [...new Set([p.name || [p.street, p.housenumber].filter(Boolean).join(' '), p.city, p.county, p.country].filter(Boolean))].join(', '), lat: g.coordinates[1], lng: g.coordinates[0] })),
+    () => photon(q, { lat, lng }),
   ];
   let risposte = 0;
   for (const f of prove) try { const v = await f(); risposte++; if (v.length) return v; } catch { /* si prova l'altro */ }

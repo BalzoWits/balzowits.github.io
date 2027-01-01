@@ -77,3 +77,13 @@ export function trovaLuoghi(elenco, testo, quanti = 4) {
   });
   return v.sort((a, b) => b.esatto - a.esatto || a.err - b.err || a.i - b.i).slice(0, quanti);
 }
+
+/** Tag e crew già sulla mappa con una parola che inizia come il testo: [{ nome, cosa, n }], dai più frequenti. */
+export function trovaFirme(tutti, testo, quanti = 4) {
+  const q = piano(testo), m = new Map(); if (!q) return [];
+  for (const w of tutti) for (const p of w.pezzi) for (const [k, cosa] of [['tag', 'Tag'], ['crew', 'Crew']]) {
+    const t = piano(p[k]); if (!t || !(t.startsWith(q) || t.includes(' ' + q))) continue;
+    const v = m.get(k + t); if (v) v.n++; else m.set(k + t, { nome: p[k], cosa, n: 1 });
+  }
+  return [...m.values()].sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome)).slice(0, quanti);
+}
