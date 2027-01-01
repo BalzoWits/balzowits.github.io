@@ -11,9 +11,9 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Graffiti">
 <script src="/torna.js" defer></script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
-<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="lib/leaflet.css"><link rel="stylesheet" href="lib/MarkerCluster.css"><link rel="stylesheet" href="style.css?v=7">
 <script src="lib/leaflet.js" defer></script><script src="lib/leaflet.markercluster.js" defer></script>
-<script type="module" src="app.js?v=6"></script>
+<script type="module" src="app.js?v=7"></script>
 </head>
 <body data-vista="mappa">
 <h1 class="sr">Mappa dei graffiti</h1>
@@ -44,7 +44,8 @@
   <label id="lFoto" class="foto"><input type="file" id="iFoto" accept="image/*"><img id="antep" alt="" hidden><span id="tFoto">Scatta o scegli la foto</span></label>
   <div id="altrove" class="nota" hidden></div>
   <label>Tag <small>se si capisce</small><input name="tag" maxlength="60" list="elTag" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-  <label>Crew<input name="crew" maxlength="60" list="elCrew" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <label>Crew <small>più di una: separale con uno spazio</small><input name="crew" maxlength="60" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
+  <div id="crewPronte" class="azioni" hidden></div>
   <div class="due"><label>Tipo<select name="tipo"></select></label><label>Anno del pezzo<input name="anno" inputmode="numeric" maxlength="4" placeholder="se si vede"></label></div>
   <label>Note<textarea name="note" rows="3" maxlength="1000"></textarea></label>
   <label>Data e ora della foto<input name="scattata" type="datetime-local"></label>
@@ -56,6 +57,7 @@
   <div class="capo"><h2 id="fTitolo">Filtri</h2><button type="button" data-chiudi aria-label="Chiudi">✕</button></div>
   <label>Cosa mostrare<select name="stato"><option value="">Tutti i pezzi</option><option value="visibili">Solo quelli che ci sono ancora</option><option value="spariti">Solo quelli che non ci sono più</option></select></label>
   <label>Tipo<select name="tipo"></select></label><label>Anno<select name="anno"></select></label>
+  <label>Crew<select name="crew"></select></label>
   <label class="riga" id="lMiei"><input type="checkbox" name="miei"><span>Solo quelli aggiunti da me</span></label>
   <div class="azioni"><button type="button" id="bAzzera">Azzera</button><button class="forte">Mostra</button></div>
 </form></dialog>
@@ -70,7 +72,7 @@
 </form></dialog>
 <dialog id="dPiccolo" aria-label="Messaggio"></dialog>
 <dialog id="dZoom" aria-label="Foto ingrandita"><div id="zoom"></div><p id="zStato" role="status"></p><button type="button" data-chiudi aria-label="Chiudi la foto">✕</button></dialog>
-<datalist id="elTag"></datalist><datalist id="elCrew"></datalist>
+<datalist id="elTag"></datalist>
 <noscript>Per vedere la mappa serve JavaScript.</noscript>
 </body>
 </html>

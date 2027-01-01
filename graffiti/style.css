@@ -19,7 +19,7 @@ small{color:var(--soft);font-size:14px;font-weight:400}
 #viste button{flex:1;border:0;border-radius:0;background:none}#viste [aria-pressed=true]{background:var(--ink);color:var(--carta)}
 main{position:relative;min-height:0;display:grid}
 #campo,#galleria{grid-area:1/1;min-height:0}#campo{position:relative;isolation:isolate}
-#mappa{position:absolute;inset:0;background:light-dark(#f7f6f2,#1f262e);font:inherit}
+#mappa{position:absolute;inset:0;background:#f7f6f2;font:inherit}
 #galleria{overflow:auto;background:var(--carta);z-index:2;padding:12px 12px calc(96px + var(--giu))}
 [data-vista=mappa] #galleria{visibility:hidden}
 #conta{color:var(--soft);margin-bottom:10px}
@@ -42,7 +42,6 @@ main{position:relative;min-height:0;display:grid}
 .grappolo{border-radius:5px;font-size:17px;font-stretch:115%;box-shadow:0 2px 7px #0006;border:3px solid var(--carta)}
 .leaflet-marker-icon:focus-visible{outline:3px solid var(--acc);outline-offset:3px}
 .iosono{border-radius:50%;background:var(--acc);border:3px solid #fff;box-shadow:0 0 0 1px #0005}
-@media(prefers-color-scheme:dark){.riserva{filter:invert(.9) hue-rotate(180deg) contrast(.85)}}
 .arrivo{background:var(--ink);color:var(--carta);border:0;font-size:15px;font-weight:650;padding:5px 10px;border-radius:5px;box-shadow:0 2px 7px #0006}.arrivo::before{border-top-color:var(--ink)!important}
 #mirino{position:absolute;left:50%;top:50%;transform:translate(-50%,-100%);z-index:900;pointer-events:none;filter:drop-shadow(0 3px 3px #0006)}
 .posa .leaflet-marker-pane{opacity:.55;pointer-events:none}.posa .spillo{pointer-events:none!important}
@@ -91,3 +90,4 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 16px}dt{color:va
 }
 @media(max-width:899px){.leaflet-control-zoom{display:none}}
 @media(prefers-reduced-motion:no-preference){.lato[open]{animation:su .22s ease-out}@keyframes su{from{transform:translateY(24px);opacity:0}}}
+#crewPronte>*{flex:0 0 auto}

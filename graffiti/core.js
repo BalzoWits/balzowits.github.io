@@ -1,5 +1,5 @@
 // Parte pura (anche in node): muri, ordine dei pezzi, filtri, distanze.
-export const TIPI = { tag: 'Tag', throwup: 'Throw-up', pezzo: 'Pezzo', murale: 'Murale', stencil: 'Stencil o poster', sticker: 'Sticker', altro: 'Altro' };
+export const TIPI = { pezzo: 'Pezzo', throwup: 'Throw-up', tag: 'Tag', murale: 'Murale', stencil: 'Stencil o poster', sticker: 'Sticker', altro: 'Altro' };
 
 export function distanza(a, b) {
   const r = Math.PI / 180, x = (b.lng - a.lng) * r * Math.cos((a.lat + b.lat) / 2 * r), y = (b.lat - a.lat) * r;
@@ -26,6 +26,22 @@ export function muri(dati) {
   return [...m.values()];
 }
 
+/** Crew di un pezzo, una o più: si separano con lo spazio; se c'è una virgola valgono le virgole (per i nomi con spazi, «I Neri, WKS»). */
+export function crewDi(testo) {
+  const t = String(testo ?? ''), visti = new Set();
+  return (t.includes(',') ? t.split(',') : t.split(/\s+/)).map(x => x.trim().replace(/\s+/g, ' ')).filter(x => x && !visti.has(piano(x)) && visti.add(piano(x)));
+}
+/** Come si salva: «WKS, TKA»; un nome solo ma con spazi tiene la virgola in fondo, così resta intero. */
+export const crewTesto = testo => { const v = crewDi(testo); return v.length === 1 && v[0].includes(' ') ? `${v[0]},` : v.join(', '); };
+/** Come si mostra nel campo mentre si scrive: con gli spazi, o con le virgole se un nome contiene spazi. */
+export const crewCampo = testo => { const v = crewDi(testo); return v.some(x => x.includes(' ')) ? crewTesto(testo) : v.join(' '); };
+/** Tutte le crew sulla mappa, una volta sola ciascuna. */
+export function tutteLeCrew(tutti) {
+  const m = new Map();
+  for (const w of tutti) for (const p of w.pezzi) for (const c of crewDi(p.crew)) if (!m.has(piano(c))) m.set(piano(c), c);
+  return [...m.values()].sort((a, b) => a.localeCompare(b));
+}
+
 export const piano = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 export function passa(p, muro, f) {
@@ -33,6 +49,7 @@ export function passa(p, muro, f) {
   if (f.stato === 'spariti' && !p.buff) return false;
   if (f.tipo && p.tipo !== f.tipo) return false;
   if (f.anno && annoDi(p) !== +f.anno) return false;
+  if (f.crew && !crewDi(p.crew).some(x => piano(x) === piano(f.crew))) return false;
   if (f.miei && p.uid !== f.miei) return false;
   const q = piano(f.testo);
   if (!q) return true;
@@ -81,9 +98,9 @@ export function trovaLuoghi(elenco, testo, quanti = 4) {
 /** Tag e crew già sulla mappa con una parola che inizia come il testo: [{ nome, cosa, n }], dai più frequenti. */
 export function trovaFirme(tutti, testo, quanti = 4) {
   const q = piano(testo), m = new Map(); if (!q) return [];
-  for (const w of tutti) for (const p of w.pezzi) for (const [k, cosa] of [['tag', 'Tag'], ['crew', 'Crew']]) {
-    const t = piano(p[k]); if (!t || !(t.startsWith(q) || t.includes(' ' + q))) continue;
-    const v = m.get(k + t); if (v) v.n++; else m.set(k + t, { nome: p[k], cosa, n: 1 });
+  for (const w of tutti) for (const p of w.pezzi) for (const [v, cosa] of [[p.tag, 'Tag'], ...crewDi(p.crew).map(x => [x, 'Crew'])]) {
+    const t = piano(v); if (!t || !(t.startsWith(q) || t.includes(' ' + q))) continue;
+    const gia = m.get(cosa + t); if (gia) gia.n++; else m.set(cosa + t, { nome: v, cosa, n: 1 });
   }
   return [...m.values()].sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome)).slice(0, quanti);
 }

@@ -1,18 +1,18 @@
-import * as D from './dati.js?v=6';
-import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme } from './core.js?v=6';
-import { metti as mettiSfondo } from './sfondo.js?v=6';
-import { prepara } from './foto.js?v=6';
+import * as D from './dati.js?v=7';
+import { TIPI, muri, filtra, vicini, annoDi, distanza, metri, nuovoId, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew } from './core.js?v=7';
+import { metti as mettiSfondo } from './sfondo.js?v=7';
+import { prepara } from './foto.js?v=7';
 
 const $ = id => document.getElementById(id), L = window.L;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const mem = { leggi: k => { try { return JSON.parse(localStorage.getItem('graffiti.' + k)); } catch { return null; } }, scrivi: (k, v) => { try { localStorage.setItem('graffiti.' + k, JSON.stringify(v)); } catch { /* pieno o vietato */ } } };
 const giorno = t => new Date(t).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
 const giornoOra = t => new Date(t).toLocaleString('it-IT', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const nome = p => p.tag || p.crew || 'Tag non letta';
+const nome = p => p.tag || crewDi(p.crew).join(', ') || 'Tag non letta';
 const luogo = w => [w.via, w.citta].filter(Boolean).join(', ');
 const COME = { buffato: 'Buffato', coperto: 'Coperto da un altro pezzo' };
 
-const filtro = { testo: '', stato: '', tipo: '', anno: '', miei: '' };
+const filtro = { testo: '', stato: '', tipo: '', anno: '', crew: '', miei: '' };
 let pezzi = {}, tutti = [], visti = [], caricati = 0, io = null, attivo = false;
 
 let tAvviso;
@@ -52,8 +52,8 @@ function ridisegna() {
   gruppo.clearLayers(); gruppo.addLayers(visti.map(spillo));
   disegnaGalleria();
   const elenco = k => [...new Set(Object.values(pezzi).map(p => p[k]).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map(v => `<option value="${esc(v)}">`).join('');
-  $('elTag').innerHTML = elenco('tag'); $('elCrew').innerHTML = elenco('crew');
-  $('bFiltri').classList.toggle('attivo', !!(filtro.stato || filtro.tipo || filtro.anno || filtro.miei));
+  $('elTag').innerHTML = elenco('tag');
+  $('bFiltri').classList.toggle('attivo', !!(filtro.stato || filtro.tipo || filtro.anno || filtro.crew || filtro.miei));
 }
 const scheda = (p, w) => `<button type="button" class="pz" data-m="${esc(w.id)}" data-p="${esc(p.id)}">${mini(p)}<b>${esc(nome(p))}</b><small>${esc([p.anno, w.via || w.citta].filter(Boolean).join(', ') || TIPI[p.tipo])}</small></button>`;
 function disegnaGalleria() {
@@ -61,7 +61,7 @@ function disegnaGalleria() {
   const b = mappa.getBounds(), qui = visti.filter(w => b.contains([w.lat, w.lng]));
   const v = qui.flatMap(w => w.buoni.map(p => [p, w])).sort((x, y) => y[0].creato - x[0].creato);
   const n = v.length, tot = visti.reduce((s, w) => s + w.buoni.length, 0), cerca = Object.values(filtro).some(Boolean);
-  $('conta').textContent = n ? `${n} ${n === 1 ? 'pezzo' : 'pezzi'} in questa zona${n > 120 ? ', qui gli ultimi 120' : ''}`
+  $('conta').textContent = n ? `${n} ${n === 1 ? 'pezzo' : 'pezzi'} ${filtro.crew ? `di ${filtro.crew} ` : ''}in questa zona${n > 120 ? ', qui gli ultimi 120' : ''}`
     : tot ? `Qui non c’è niente. ${tot === 1 ? 'C’è 1 pezzo' : `Ci sono ${tot} pezzi`} in altre zone.` : cerca ? 'Nessun pezzo corrisponde alla ricerca.' : 'La mappa è vuota. Aggiungi il primo pezzo.';
   $('griglia').innerHTML = v.slice(0, 120).map(x => scheda(...x)).join('') + (!n && tot ? '<button type="button" id="bTutti">Mostrali sulla mappa</button>' : '');
 }
@@ -81,13 +81,15 @@ function proponi(voci, coda = '') {
 const nienteProposte = () => { giro++; proponi([]); };
 function vaiA(l) {
   nienteProposte(); clearTimeout(tq); $('q').blur();
-  if (l.n) { $('q').value = filtro.testo = l.nome; ridisegna(); return inquadra(); } // tag o crew
+  if (l.cosa === 'Crew') return soloCrew(l.nome);
+  if (l.cosa === 'Tag') { filtro.crew = ''; $('q').value = filtro.testo = l.nome; ridisegna(); return inquadra(); }
   if (posa) { posa.mossa = true; $('q').value = l.nome.split(',')[0]; } else { filtro.testo = ''; $('q').value = ''; ridisegna(); mostraVista('mappa'); }
   // subito e senza animazione: così niente la interrompe a metà (tastiera che si chiude, GPS)
   if (l.limiti) mappa.fitBounds(l.limiti, { maxZoom: 18, animate: false }); else mappa.setView(l, l.zoom || 18, { animate: false });
   arrivo?.remove(); arrivo = null;
   if (!posa) arrivo = L.circleMarker(l, { radius: 9, weight: 3, color: '#fff', fillColor: '#d92f4b', fillOpacity: 1, interactive: false }).bindTooltip(esc(l.nome.split(',')[0]), { permanent: true, direction: 'top', offset: [0, -10], className: 'arrivo' }).addTo(mappa);
 }
+function soloCrew(c) { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', crew: c, miei: '' }); $('q').value = ''; ridisegna(); inquadra(); avviso(`Solo i pezzi di ${c}. Per rivederli tutti: Filtri, Azzera.`); }
 async function paesi(q) { return trovaLuoghi(await D.luoghi(), q).map(l => ({ ...l, zoom: 15, cosa: 'Paese' })); }
 async function cercaFuori() {
   const q = $('q').value.trim(), g = ++giro; if (!q) return;
@@ -127,11 +129,12 @@ $('modulo').tipo.innerHTML = opzioni(Object.entries(TIPI)); $('filtri').tipo.inn
 $('bFiltri').onclick = () => {
   const f = $('filtri'), anni = [...new Set(Object.values(pezzi).map(annoDi))].sort((a, b) => b - a);
   f.anno.innerHTML = opzioni(anni.map(a => [a, a]), 'Tutti');
+  f.crew.innerHTML = opzioni(tutteLeCrew(tutti).map(c => [esc(c), c]), 'Tutte'); f.crew.value = filtro.crew;
   f.stato.value = filtro.stato; f.tipo.value = filtro.tipo; f.anno.value = filtro.anno; f.miei.checked = !!filtro.miei; $('lMiei').hidden = !io;
   $('dFiltri').showModal();
 };
-$('filtri').onsubmit = () => { const f = $('filtri'); Object.assign(filtro, { stato: f.stato.value, tipo: f.tipo.value, anno: f.anno.value, miei: f.miei.checked && io ? io.uid : '' }); ridisegna(); };
-$('bAzzera').onclick = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', miei: '' }); $('q').value = ''; $('dFiltri').close(); ridisegna(); };
+$('filtri').onsubmit = () => { const f = $('filtri'); Object.assign(filtro, { stato: f.stato.value, tipo: f.tipo.value, anno: f.anno.value, crew: f.crew.value, miei: f.miei.checked && io ? io.uid : '' }); ridisegna(); };
+$('bAzzera').onclick = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', crew: '', miei: '' }); $('q').value = ''; $('dFiltri').close(); ridisegna(); };
 
 /* ---------- finestre ---------- */
 document.addEventListener('click', e => { const c = e.target.closest('[data-chiudi]'); if (c) c.closest('dialog').close(); });
@@ -153,7 +156,7 @@ const ERRORI = { 'email-already-in-use': 'Esiste già un account con questa emai
 const errAccesso = e => ERRORI[String(e.code).slice(5)] || (/invalid-credential|wrong-password|user-not-found/.test(e.code) ? 'Email o password sbagliate.' : e.code ? 'Accesso non riuscito. Riprova.' : e.message);
 const accendi = () => D.avviaAccesso(u => { io = u; if (!u && filtro.miei) { filtro.miei = ''; ridisegna(); } if (muro && $('dMuro').open) disegnaInfo(); }).catch(() => null);
 const mieiPezzi = () => io ? Object.values(pezzi).filter(p => p.uid === io.uid).length : 0;
-const mostraMiei = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', miei: io.uid }); $('q').value = ''; ridisegna(); inquadra(); mostraVista('galleria'); };
+const mostraMiei = () => { Object.assign(filtro, { testo: '', stato: '', tipo: '', anno: '', crew: '', miei: io.uid }); $('q').value = ''; ridisegna(); inquadra(); mostraVista('galleria'); };
 $('bIo').onclick = async () => {
   const n = mieiPezzi(), quanti = n === 1 ? '1 pezzo' : `${n} pezzi`, vedi = n ? [['miei', 'Mostra i miei pezzi', 'forte']] : [];
   if (!io || io.anonimo) return apriAccesso(n, quanti);
@@ -263,14 +266,24 @@ $('bNuovo').onclick = async () => {
   if (!attivo) return avviso('La mappa non è ancora attiva.');
   scegliPunto({ titolo: 'Dov’è il muro?', vicino: true, fine: r => apriModulo(r) });
 };
+/** Crew già sulla mappa da toccare: si aggiungono a quelle scritte, senza cancellarle. */
+function suggerisciCrew() {
+  const i = $('modulo').crew, t = i.value, u = $('crewPronte'), sep = t.includes(',') ? ',' : ' ', k = t.lastIndexOf(sep) + 1;
+  const ultima = t.slice(k).trim().toLowerCase(), prese = crewDi(t.slice(0, k)).map(x => x.toLowerCase());
+  const v = tutteLeCrew(tutti).filter(c => !prese.includes(c.toLowerCase()) && c.toLowerCase() !== ultima && c.toLowerCase().startsWith(ultima)).slice(0, 6);
+  u.innerHTML = v.map(c => `<button type="button">${esc(c)}</button>`).join(''); u.hidden = !v.length;
+  u.querySelectorAll('button').forEach((b, n) => { b.onclick = () => { const x = crewCampo([...crewDi(t.slice(0, k)), v[n]].join(',') + ','); i.value = x.includes(',') && !x.endsWith(',') ? `${x}, ` : `${x} `; i.focus(); suggerisciCrew(); }; });
+}
+$('modulo').crew.addEventListener('input', suggerisciCrew);
 function apriModulo({ punto, muro: m, pezzo }) {
   const f = $('modulo'), w = m && tutti.find(x => x.id === m);
   f.reset(); bozza = { id: pezzo?.id, punto: w && !pezzo ? { lat: w.lat, lng: w.lng } : punto, muro: m, foto: null };
   $('modTitolo').textContent = pezzo ? 'Modifica il pezzo' : w ? 'Altro pezzo sullo stesso muro' : 'Nuovo pezzo';
   $('lFoto').hidden = !!pezzo; $('soloNuovo').hidden = !!pezzo; $('antep').hidden = true; $('tFoto').textContent = 'Scatta o scegli la foto'; $('altrove').hidden = $('errModulo').hidden = true;
-  f.tipo.value = pezzo?.tipo || 'tag'; f.scattata.value = perCampo(pezzo?.scattata || Date.now()); f.scattata.max = perCampo(Date.now());
+  f.tipo.value = pezzo?.tipo || 'pezzo'; f.scattata.value = perCampo(pezzo?.scattata || Date.now()); f.scattata.max = perCampo(Date.now());
   if (pezzo) for (const k of ['tag', 'crew', 'anno', 'note']) f[k].value = pezzo[k] ?? '';
   else f.firma.value = mem.leggi('firma') || '';
+  f.crew.value = crewCampo(pezzo?.crew); suggerisciCrew();
   const sotto = !pezzo && w?.pezzi.find(p => !p.buff);
   $('lCopre').hidden = !sotto; if (sotto) { bozza.sotto = sotto.id; $('tCopre').textContent = `Ha coperto ${nome(sotto)}, che non si vede più`; }
   $('dModulo').showModal();
@@ -297,7 +310,8 @@ $('modulo').onsubmit = async e => {
   const f = $('modulo'), b = bozza, anno = f.anno.value.trim(), ora = new Date().getFullYear(), t = k => f[k].value.trim();
   if (!b.id && !b.foto) return errore('Manca la foto.');
   if (anno && !(/^\d{4}$/.test(anno) && +anno >= 1960 && +anno <= ora)) return errore(`L’anno va scritto con quattro cifre, dal 1960 al ${ora}.`);
-  const campi = { tag: t('tag') || null, crew: t('crew') || null, tipo: f.tipo.value, anno: anno ? +anno : null, note: t('note') || null, scattata: Math.min(+new Date(f.scattata.value) || Date.now(), Date.now()) };
+  if (crewTesto(t('crew')).length > 60) return errore('Troppe crew: il massimo è 60 caratteri in tutto.');
+  const campi = { tag: t('tag') || null, crew: crewTesto(t('crew')) || null, tipo: f.tipo.value, anno: anno ? +anno : null, note: t('note') || null, scattata: Math.min(+new Date(f.scattata.value) || Date.now(), Date.now()) };
   const s = $('bSalva'); s.disabled = true; s.textContent = 'Salvo…'; $('errModulo').hidden = true;
   try {
     let id = b.id, m = b.muro;
@@ -334,9 +348,9 @@ function disegnaInfo() {
   const p = muro.pezzi[n], d = $('dMuro'), mio = io && (io.uid === p.uid || io.admin), capo = io && (io.uid === muro.capo.uid || io.admin);
   history.replaceState(null, '', `#p=${p.id}`);
   d.querySelectorAll('.linea button').forEach((b, i) => { b.setAttribute('aria-current', i === n); if (i === n) b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
-  const righe = [['Tipo', esc(TIPI[p.tipo] || p.tipo)], ['Crew', p.tag && p.crew && `<button type="button" class="link" data-cerca="${esc(p.crew)}">${esc(p.crew)}</button>`], ['Anno', p.anno], ['Dove', esc(luogo(muro))], ['Foto del', giornoOra(p.scattata)], ['Aggiunto il', giornoOra(p.creato) + (p.firma ? ` da ${esc(p.firma)}` : '')]];
+  const righe = [['Tipo', esc(TIPI[p.tipo] || p.tipo)], ['Crew', crewDi(p.crew).map(c => `<button type="button" class="link" data-crew="${esc(c)}">${esc(c)}</button>`).join(', ')], ['Anno', p.anno], ['Dove', esc(luogo(muro))], ['Foto del', giornoOra(p.scattata)], ['Aggiunto il', giornoOra(p.creato) + (p.firma ? ` da ${esc(p.firma)}` : '')]];
   const info = d.querySelector('.info');
-  info.innerHTML = `<h2>${p.tag || p.crew ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : 'Tag non letta'}</h2>
+  info.innerHTML = `<h2>${p.tag ? `<button type="button" class="link" data-cerca="${esc(nome(p))}">${esc(nome(p))}</button>` : esc(nome(p))}</h2>
     ${p.buff ? `<p class="stato no">${COME[p.buff.come] || 'Non c’è più'}, segnato il ${giorno(p.buff.il)}</p>` : ''}
     ${p.note ? `<p class="note">${esc(p.note)}</p>` : ''}
     <dl>${righe.filter(r => r[1]).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
@@ -380,7 +394,8 @@ const AZIONI = {
 const avviso2 = t => $('dMuro').open ? chiedi(`<p>${esc(t)}</p>`, [['', 'Chiudi', 'forte']]) : avviso(t);
 $('dMuro').addEventListener('click', async e => {
   const c = e.target.closest('[data-cerca]'), b = e.target.closest('[data-a]');
-  if (c) { $('dMuro').close(); Object.assign(filtro, { testo: c.dataset.cerca, stato: '', tipo: '', anno: '', miei: '' }); $('q').value = c.dataset.cerca; ridisegna(); inquadra(); }
+  const cr = e.target.closest('[data-crew]'); if (cr) { $('dMuro').close(); soloCrew(cr.dataset.crew); }
+  if (c) { $('dMuro').close(); Object.assign(filtro, { testo: c.dataset.cerca, stato: '', tipo: '', anno: '', crew: '', miei: '' }); $('q').value = c.dataset.cerca; ridisegna(); inquadra(); }
   if (b) { b.disabled = true; try { await AZIONI[b.dataset.a](muro.pezzi[n], muro); } catch (x) { avviso2(x.message); } finally { b.disabled = false; } }
 });
 
@@ -413,3 +428,16 @@ if (!conLink) trovami().then(g => { if (!posa && !usata) mappa.setView(g, 16); }
 await ricarica();
 if (conLink && attivo && !daLink()) { history.replaceState(null, '', location.pathname); avviso('Questo pezzo non è più sulla mappa.'); }
 accendi();
+
+/* ---------- versione nuova: chi tiene la pagina in memoria (app dalla Home, scheda aperta) la riceve da solo ---------- */
+const MIA = new URL(import.meta.url).searchParams.get('v');
+async function aggiornata() {
+  try {
+    const v = (await (await fetch('index.html', { cache: 'reload' })).text()).match(/app\.js\?v=(\d+)/)?.[1];
+    if (!v || v === MIA || sessionStorage.getItem('graffiti.v') === v || posa || document.querySelector('dialog[open]')) return;
+    sessionStorage.setItem('graffiti.v', v); // una volta sola per versione, mai a ripetizione
+    location.reload();
+  } catch { /* senza rete si resta così */ }
+}
+aggiornata();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) aggiornata(); });

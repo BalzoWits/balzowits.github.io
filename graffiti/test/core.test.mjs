@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme } from '../core.js';
+import { muri, filtra, vicini, distanza, nuovoId, annoDi, trovaLuoghi, trovaFirme, crewDi, crewTesto, crewCampo, tutteLeCrew } from '../core.js';
 import { readFileSync } from 'node:fs';
 const L = JSON.parse(readFileSync(new URL('../luoghi.json', import.meta.url)));
 const T = y => +new Date(y, 5, 1);
@@ -31,7 +31,15 @@ test('località, anche scritte male', () => {
   assert.deepEqual(trovaLuoghi(L, 'pa'), []); assert.deepEqual(trovaLuoghi(L, 'xqzwkjh'), []);
 });
 test('tag e crew mentre si scrive', () => {
-  const m = muri({ ...d, e: { ...d.b, muro: 'm3', tag: 'oca', crew: 'I Neri' } });
+  const m = muri({ ...d, e: { ...d.b, muro: 'm3', tag: 'oca', crew: 'I Neri,' } });
   assert.deepEqual(trovaFirme(m, 'oc'), [{ nome: 'Oca', cosa: 'Tag', n: 2 }]);
   assert.deepEqual(trovaFirme(m, 'ne').map(x => x.cosa + x.nome), ['CrewI Neri', 'TagNé']); assert.deepEqual(trovaFirme(m, ''), []);
+});
+test('più crew', () => {
+  assert.deepEqual(crewDi('wks  tka'), ['wks', 'tka']); assert.deepEqual(crewDi('I Neri, WKS,wks'), ['I Neri', 'WKS']); assert.deepEqual(crewDi(null), []);
+  for (const x of ['WKS', 'WKS TKA', 'I Neri,', 'I Neri, WKS']) assert.deepEqual(crewDi(crewTesto(x)), crewDi(x));
+  assert.equal(crewTesto('WKS TKA'), 'WKS, TKA'); assert.equal(crewCampo('WKS, TKA'), 'WKS TKA'); assert.equal(crewCampo('I Neri, WKS'), 'I Neri, WKS'); assert.equal(crewCampo('I Neri,'), 'I Neri,'); assert.equal(crewCampo(null), '');
+  const m = muri({ x: { ...d.b, muro: 'x', crew: 'WKS, TKA' }, y: { ...d.b, muro: 'y', crew: 'WKS' }, z: { ...d.b, muro: 'z', crew: 'WKSX' } }), n = crew => filtra(m, { crew }).map(w => w.id).join();
+  assert.equal(n('WKS'), 'x,y'); assert.equal(n('tka'), 'x'); assert.deepEqual(tutteLeCrew(m), ['TKA', 'WKS', 'WKSX']);
+  assert.deepEqual(trovaFirme(m, 'tk'), [{ nome: 'TKA', cosa: 'Crew', n: 1 }]); assert.equal(trovaFirme(m, 'wks')[0].n, 2);
 });

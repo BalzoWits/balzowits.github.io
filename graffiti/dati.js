@@ -2,7 +2,7 @@
 // Foto: Cloudflare R2 attraverso archivio/worker.js, in tre misure (mini, foto, grande), mai modificate dopo il caricamento.
 // Si legge e si scrive con richieste semplici (REST), senza connessione fissa: il piano gratuito ne regge solo 100 insieme.
 // L'SDK serve solo per l'identità: anonima per tutti, Google o email per chi vuole. Chi può fare cosa lo decidono le regole (regole.json) e il Worker.
-import { firebaseConfig, ARCHIVIO } from './config.js?v=6';
+import { firebaseConfig, ARCHIVIO } from './config.js?v=7';
 const DB = firebaseConfig && `${firebaseConfig.databaseURL.replace(/\/$/, '')}/graffiti`;
 const SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
 const ORA = { '.sv': 'timestamp' };
@@ -118,7 +118,7 @@ export async function indirizzo({ lat, lng }) {
   try { const p = (await prendi(`${PHO}reverse?lat=${lat}&lon=${lng}`)).features?.[0]?.properties || {}; return taglia(p.street || p.name, p.city || p.town || p.village); } catch { return taglia(); }
 }
 let elenco;
-export const luoghi = () => elenco ||= prendi('luoghi.json?v=6').catch(() => { elenco = null; return []; });
+export const luoghi = () => elenco ||= prendi('luoghi.json?v=7').catch(() => { elenco = null; return []; });
 const photon = async (q, { lat, lng }, ferma) => {
   const visti = new Set();
   return (await prendi(`${PHO}api/?limit=6&lat=${lat.toFixed(3)}&lon=${lng.toFixed(3)}&q=${encodeURIComponent(q)}`, ferma)).features.map(({ properties: p, geometry: g }) => {

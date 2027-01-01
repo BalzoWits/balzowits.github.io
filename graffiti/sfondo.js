@@ -1,16 +1,14 @@
 // Sfondo della mappa: disegnato da MapLibre con i dati di OpenFreeMap (gratuito, senza chiave), colori nostri in stile Google Maps.
 // Gli zoom qui sono quelli di MapLibre: uno in meno di quelli di Leaflet.
-const CHIARO = { terra: '#f7f6f2', citta: '#eceae6', verde: '#bfe8c0', bosco: '#a9dcb0', campi: '#eaf3dc', sabbia: '#f6ecc9', acqua: '#8fd3ef', scritteAcqua: '#2a7fa3', casa: '#e2dfd9', bordoCasa: '#d0ccc4', industria: '#e6e4ea', scuola: '#f3ead6', ospedale: '#fbe3e3',
-  via: '#c9d0d9', strada: '#b3bdc9', grande: '#98a6b7', autostrada: '#7f93ab', bordo: '#ffffff', sentiero: '#b9b3a6', ferrovia: '#a4a4a8', testo: '#4a5058', paese: '#25282d', alone: '#ffffff', scritteVerde: '#2f7a3f', confine: '#a9a9b0' };
-const SCURO = { terra: '#1f262e', citta: '#262d36', verde: '#234536', bosco: '#1f4031', campi: '#26342f', sabbia: '#3b3a2e', acqua: '#17526e', scritteAcqua: '#8fd0ea', casa: '#303842', bordoCasa: '#3b4450', industria: '#2a303b', scuola: '#33332f', ospedale: '#3b2d32',
-  via: '#46505c', strada: '#56626f', grande: '#697888', autostrada: '#8193a7', bordo: '#1b2129', sentiero: '#4d5148', ferrovia: '#5d636c', testo: '#c3cad2', paese: '#f0f2f4', alone: '#1b2129', scritteVerde: '#8fd0a0', confine: '#6d7480' };
+// Sempre chiara, anche col telefono in tema scuro: di sera i colori quasi non si vedevano.
+const c = { terra: '#f6f4ec', citta: '#ebe8e1', verde: '#a5e2a3', bosco: '#84cd90', campi: '#e1f0c9', sabbia: '#fae9b4', acqua: '#62c0f0', scritteAcqua: '#0f6a97', casa: '#dfdad0', bordoCasa: '#c8c2b5', industria: '#e0deea', scuola: '#f6e7c4', ospedale: '#fbd9d9',
+  via: '#bcc4ce', strada: '#a5b0bd', grande: '#8897a9', autostrada: '#6f839c', bordo: '#ffffff', sentiero: '#aaa291', ferrovia: '#97979c', testo: '#3f454d', paese: '#1f2226', alone: '#ffffff', scritteVerde: '#1d6b30', confine: '#9c9ca4' };
 
 const fra = (...v) => ['interpolate', ['exponential', 1.5], ['zoom'], ...v];
 const una = (campo, ...v) => ['in', ['get', campo], ['literal', v]];
 const NOME = ['coalesce', ['get', 'name:it'], ['get', 'name'], ''];
 
-export function stile(scuro) {
-  const c = scuro ? SCURO : CHIARO;
+export function stile() {
   const area = (id, sl, filter, colore, extra = {}) => ({ id, type: 'fill', source: 'm', 'source-layer': sl, ...(filter && { filter }), paint: { 'fill-color': colore }, ...extra });
   const linea = (id, sl, filter, colore, larga, extra = {}, paint = {}) => ({ id, type: 'line', source: 'm', 'source-layer': sl, filter, layout: { 'line-cap': 'round', 'line-join': 'round' }, paint: { 'line-color': colore, 'line-width': larga, ...paint }, ...extra });
   const scritta = (id, sl, filter, colore, corpo, extra = {}, layout = {}) => ({ id, type: 'symbol', source: 'm', 'source-layer': sl, filter, layout: { 'text-field': NOME, 'text-font': ['Noto Sans Regular'], 'text-size': corpo, 'text-max-width': 8, ...layout }, paint: { 'text-color': colore, 'text-halo-color': c.alone, 'text-halo-width': 1.5 }, ...extra });
@@ -71,13 +69,11 @@ export async function metti(mappa, L) {
     if (!document.createElement('canvas').getContext('webgl2')) throw new Error('senza WebGL');
     document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'lib/maplibre-gl.css' }));
     await script('lib/maplibre-gl.js'); await script('lib/leaflet-maplibre-gl.js');
-    const buio = matchMedia('(prefers-color-scheme:dark)');
-    const s = L.maplibreGL({ style: stile(buio.matches), interactive: false, attributionControl: false }).addTo(mappa);
+    const s = L.maplibreGL({ style: stile(), interactive: false, attributionControl: false }).addTo(mappa);
     const firma = '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
     mappa.attributionControl.addAttribution(firma);
     const g = s.getMaplibreMap(); let partita = false;
     g.on('sourcedata', e => { if (e.isSourceLoaded) partita = true; });
     g.on('error', () => { if (!partita) { partita = true; setTimeout(() => { s.remove(); mappa.attributionControl.removeAttribution(firma); riserva(); }); } });
-    buio.addEventListener('change', () => g.setStyle(stile(buio.matches)));
   } catch { riserva(); }
 }
