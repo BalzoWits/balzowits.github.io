@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Vasi da uno schizzo</title>
+<meta name="description" content="Disegna il profilo di un vaso o fotografalo: la linea gira di 360° e diventa un modello da stampare in 3D, con lo spessore che vuoi">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css?v=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23243f9e'/%3E%3Cpath d='M12 5h8c0 4-1 5 1 8 5 6 2 11-1 14h-8c-3-3-6-8-1-14 2-3 1-4 1-8z' fill='%23f7f8f6'/%3E%3Cpath d='M9 17c4 3 10 3 14 0' fill='none' stroke='%23243f9e' stroke-width='2'/%3E%3C/svg%3E">
+<script src="/torna.js" defer></script>
+<script type="importmap">{ "imports": { "three": "./lib/three.module.min.js", "three/addons/controls/OrbitControls.js": "./lib/OrbitControls.js" } }</script>
+</head>
+<body data-step="start">
+<header>
+  <h1>Vasi da uno schizzo</h1>
+  <button id="new">Nuovo vaso</button>
+</header>
+<main>
+  <section id="start">
+    <h2>Parti dal fianco del vaso</h2>
+    <p>Basta metà contorno: girando di 360° diventa un vaso da stampare.</p>
+    <div class="big">
+      <button id="go-draw"><b>Disegna</b><span>Con il dito, la penna o il mouse</span></button>
+      <button id="go-photo"><b>Carica una foto</b><span>Uno schizzo su carta o un vaso vero</span></button>
+    </div>
+    <div class="minor"><button id="resume" hidden>Riprendi l’ultimo vaso</button><button id="demo">Prova con un esempio</button></div>
+    <p id="starterr" role="status"></p>
+    <input id="file" type="file" accept="image/*" hidden>
+  </section>
+
+  <div class="seg" id="tabs" role="group" aria-label="Vista">
+    <button id="tab-line">Linea</button><button id="tab-vase">Vaso 3D</button>
+  </div>
+
+  <section id="sheet" aria-label="Linea del vaso">
+    <canvas id="ed" aria-label="Foglio da disegno con il profilo del vaso"></canvas>
+    <p id="hint" role="status"></p>
+    <div class="bar" id="edbar">
+      <div class="seg" role="group" aria-label="Cosa fa il trascinamento">
+        <button id="t-move">Sposta i punti</button><button id="t-draw">Ridisegna</button>
+      </div>
+      <div class="seg" role="group" aria-label="Annulla e ripeti">
+        <button id="undo">Annulla</button><button id="redo">Ripeti</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="room" aria-label="Vaso in 3D">
+    <canvas id="gl" aria-label="Vaso in 3D: trascina per girarlo"></canvas>
+    <p id="err3d" role="status"></p>
+    <div class="bar">
+      <div class="seg" role="group" aria-label="Come vedere il vaso">
+        <button id="v-full">Intero</button><button id="v-cut">In sezione</button>
+      </div>
+      <button id="spin">Gira di 360°</button>
+    </div>
+  </section>
+
+  <aside>
+    <div id="photo-panel">
+      <section>
+        <h2>Contorno trovato</h2>
+        <p class="note">Trascina sulla foto l’asse centrale e le due righe di bocca e base, se non sono al posto giusto.</p>
+        <h3>Cosa c’è nella foto</h3>
+        <div class="seg wide" id="kind" role="group" aria-label="Cosa c’è nella foto"><button data-v="carta">Schizzo su carta</button><button data-v="oggetto">Vaso vero</button></div>
+        <h3>Lato da usare</h3>
+        <div class="seg wide" id="side" role="group" aria-label="Lato da usare"><button data-v="sinistra">Sinistro</button><button data-v="media">Media</button><button data-v="destra">Destro</button></div>
+        <label class="range">Sensibilità <output id="sens-o"></output><input id="sens" type="range" min="0" max="100" step="5"></label>
+        <label class="range">Raddrizza <output id="rot-o"></output><input id="rot" type="range" min="-15" max="15" step="0.5"></label>
+        <button id="use" class="main">Usa questa linea</button>
+        <button id="trace" class="full">Ricalca a mano sulla foto</button>
+      </section>
+    </div>
+    <div id="edit-panel">
+      <section>
+        <h2>Linea</h2>
+        <label class="range">Levigatura <output id="smooth-o"></output><input id="smooth" type="range" min="0" max="100" step="1"></label>
+        <label class="range">Punti da spostare <output id="pts-o"></output><input id="pts" type="range" min="4" max="20" step="1"></label>
+      </section>
+      <section>
+        <h2>Misure</h2>
+        <div class="grid">
+          <label>Altezza <span><input id="h" type="number" min="10" max="1000" step="1" inputmode="decimal"> mm</span></label>
+          <label>Larghezza <span><input id="w" type="number" min="10" max="1000" step="1" inputmode="decimal"> mm</span></label>
+        </div>
+        <label class="check"><input id="lock" type="checkbox"> Mantieni le proporzioni</label>
+      </section>
+      <section>
+        <h2>Parete</h2>
+        <div class="seg wide" id="mode" role="group" aria-label="Tipo di parete"><button data-v="0">Con spessore</button><button data-v="1">Pieno, per modalità vaso</button></div>
+        <div id="walls">
+          <label class="range">Spessore parete <output id="wall-o"></output><input id="wall" type="range" min="0.4" max="10" step="0.2"></label>
+          <label class="range">Spessore fondo <output id="floor-o"></output><input id="floor" type="range" min="0.6" max="12" step="0.2"></label>
+          <label class="range">Foro di scolo <output id="hole-o"></output><input id="hole" type="range" min="0" max="40" step="1"></label>
+        </div>
+        <p class="note" id="solidnote">Scarica un solido pieno: la parete la crea Bambu Studio con «Vaso a spirale», in un solo giro continuo.</p>
+      </section>
+      <section>
+        <h2>Stampa</h2>
+        <dl id="facts"></dl>
+        <ul id="warn" role="status"></ul>
+        <button id="stl" class="main">Scarica STL</button>
+      </section>
+    </div>
+  </aside>
+</main>
+<script type="module" src="app.js?v=1"></script>
+</body>
+</html>
