@@ -3,6 +3,7 @@ import { Prova, Online, ultimaCasa, ultimoUtente } from './archivio.js';
 import { Mappa } from './mappa.js';
 import { TIPI, tipo, disegno } from './tipi.js';
 import * as M from './modello.js';
+import * as I from './interno.js';
 import { modifichePiano } from './pianta.js';
 import { casaDiEsempio } from './esempio.js';
 
@@ -66,7 +67,7 @@ function torna() { A.vista = A.prima.pop() || { t: 'casa' }; if (A.vista.t === '
 function aCasa() { A.prima = []; A.vista = { t: 'casa' }; A.testo = $('#cerca').value = ''; mappa.adatta(true); disegna(); }
 /** Mobile sulla pianta a cui si riferisce la vista di adesso. */
 function inVista() {
-  const v = A.vista, id = v.t === 'posto' ? v.id : v.t === 'cosa' ? S().oggetti?.[v.id]?.posto : v.t === 'scegli' ? v.dentro : v.t === 'sparito' ? v.id : null;
+  const v = A.vista, id = v.t === 'posto' ? v.id : v.t === 'cosa' ? S().oggetti?.[v.id]?.posto : v.t === 'scegli' ? v.dentro : ['sparito', 'interno', 'descrivi'].includes(v.t) ? v.id : null;
   return id ? M.catena(S(), id)[0] : null;
 }
 function seguiPiano() { const m = inVista(); if (!m) return; if (m.piano !== A.piano) { A.piano = m.piano; ridisegnaMappa(); } if (A.vista.t !== 'scegli') requestAnimationFrame(() => mappa.vaiA(m.id)); }
@@ -96,7 +97,7 @@ function disegna() {
   if (!A.arch) return;
   const piani = M.pianiOrdinati(S());
   if (!S().piani?.[A.piano]) A.piano = piani[0]?.id || null;
-  const v = A.vista; if ((v.t === 'posto' && !S().posti?.[v.id]) || (v.t === 'cosa' && !S().oggetti?.[v.id])) A.vista = { t: 'casa' };
+  const v = A.vista; if ((['posto', 'interno'].includes(v.t) && !S().posti?.[v.id]) || (v.t === 'cosa' && !S().oggetti?.[v.id])) A.vista = { t: 'casa' };
   if (A.vista.t === 'posto' && M.eSparito(S(), A.vista.id)) A.vista = { t: 'sparito', id: M.catena(S(), A.vista.id)[0].id };
   if (A.vista.t === 'sparito' && !(S().posti?.[A.vista.id]?.sparito && M.quanteIn(S(), A.vista.id))) { A.vista = { t: 'casa' }; A.prima = []; }
   A.ris = A.testo ? M.cerca(S(), A.testo) : null;
@@ -105,7 +106,7 @@ function disegna() {
   const qui = evid.length && id2piani(evid);
   $('#piani').replaceChildren(...(piani.length > 1 || A.modifica ? piani : []).map(p => bot(p.nome, () => { A.piano = p.id; A.scelto = null; if (A.vista.t !== 'scegli' && !A.testo && !A.modifica) A.vista = { t: 'casa' }; disegna(); }, { c: (p.id === A.piano ? 'attivo' : '') + (qui && qui.has(p.id) ? ' trovato' : ''), 'aria-pressed': String(p.id === A.piano) })));
   const fuoco = document.activeElement?.id, pos = document.activeElement?.selectionStart, val = document.activeElement?.value, p = $('#pannello'), scorri = p.scrollTop;
-  p.replaceChildren(...[(!piani.length ? pVuota : A.modifica ? pModifica : A.testo && A.vista.t === 'casa' ? pRisultati : { casa: pCasa, posto: pPosto, cosa: pCosa, sparito: pSparito, scegli: pScegli, impostazioni: pImpostazioni }[A.vista.t])()].flat(9).filter(Boolean));
+  p.replaceChildren(...[(!piani.length ? pVuota : A.modifica ? pModifica : A.testo && A.vista.t === 'casa' ? pRisultati : { casa: pCasa, posto: pPosto, cosa: pCosa, sparito: pSparito, interno: pInterno, precisa: pPrecisa, descrivi: pDescrivi, scegli: pScegli, impostazioni: pImpostazioni }[A.vista.t])()].flat(9).filter(Boolean));
   p.scrollTop = scorri;
   // chi sta scrivendo nel pannello non perde il segno quando arriva un aggiornamento
   if (fuoco && p.querySelector('#' + CSS.escape(fuoco))) { const e = p.querySelector('#' + CSS.escape(fuoco)); if (val) e.value = val; e.focus({ preventScroll: true }); try { e.setSelectionRange(pos, pos); } catch { /* campi senza cursore */ } }
@@ -130,6 +131,8 @@ function pCasa() {
   const ultime = tutte.sort((a, b) => (b.agg || 0) - (a.agg || 0)).slice(0, 8);
   return [
     M.spariti(S()).map(p => el('button', { type: 'button', className: 'allarme', onclick: () => vai({ t: 'sparito', id: p.id }) }, el('b', {}, `«${p.nome}» non c’è più nella pianta`), el('span', {}, `${p.cose.length === 1 ? 'C’è 1 cosa' : `Ci sono ${p.cose.length} cose`} da riposizionare`))),
+    ...[[I.daDescrivere(S()).length, n => (n === 1 ? 'Un mobile da descrivere' : `${n} mobili da descrivere`), 'Cassetti, ripiani, ante: un tocco ciascuno', () => vai({ t: 'descrivi', saltati: [], id: null })],
+      [I.daPrecisare(S()).length, n => (n === 1 ? 'Una cosa da precisare' : `${n} cose da precisare`), 'Sai il mobile, manca lo scomparto', () => vai({ t: 'precisa' })]].filter(x => x[0]).map(([n, t, d, f]) => el('button', { type: 'button', className: 'compito', onclick: f }, el('b', {}, t(n)), el('span', {}, d), ico('avanti'))),
     campoNuova('Cosa stai mettendo via?', nome => { const id = aggiungi(nome, null); scegliPosto([id], `Dove metti «${nome}»?`, true); }),
     !tutte.length && el('p', { className: 'guida' }, 'Scrivi il nome di una cosa e scegli dove sta, oppure tocca un mobile sulla pianta per riempirlo.'),
     senza.length > 0 && el('section', {}, el('h3', {}, 'Da sistemare'), lista(senza)),
@@ -148,15 +151,65 @@ function pRisultati() {
   if (!oggetti.length && !posti.length) return [el('div', { className: 'niente' }, el('h2', {}, `«${A.testo}» non c’è ancora`), el('p', {}, 'Se ce l’hai in mano, segna adesso dove la metti.'), bot('Aggiungi e scegli dove', () => { const n = A.testo; A.testo = $('#cerca').value = ''; const id = aggiungi(n, null); scegliPosto([id], `Dove metti «${n}»?`, true); }, { c: 'primo', i: 'piu' }))];
   return [oggetti.length > 0 && lista(oggetti.slice(0, 60)), posti.length > 0 && el('section', {}, el('h3', {}, 'Mobili e contenitori'), el('ul', { className: 'lista' }, posti.slice(0, 12).map(rigaPosto)))];
 }
-const rigaPosto = p => el('li', {}, el('button', { type: 'button', className: 'cosa', onclick: () => (A.vista.t === 'scegli' ? A.vista.ok(p.id) : vai({ t: 'posto', id: p.id })) }, el('b', {}, p.nome), el('small', {}, M.percorso(S(), p.id).slice(0, -1).join(' › '))));
+const rigaPosto = p => el('li', {}, el('button', { type: 'button', className: 'cosa', onclick: () => (A.vista.t === 'scegli' ? (I.interno(S(), p.id) || (!p.in && !p.intero) ? (A.vista.dentro = p.id, A.piano = M.catena(S(), p.id)[0].piano, disegna()) : A.vista.ok(p.id)) : vai({ t: 'posto', id: p.id })) }, el('b', {}, p.nome), el('small', {}, M.percorso(S(), p.id).slice(0, -1).join(' › '))));
 
-/** Il mobile visto di fronte: ogni cassetto o ripiano e' un tasto. */
-function fronte(id, parti, scegli) {
-  const p = S().posti[id], radice = M.catena(S(), id)[0];
-  return el('div', { className: `fronte ${tipo(radice.tipo).tinta} ${/^(ripiano)/i.test(parti[0]?.nome || '') ? 'aperto' : ''}` }, parti.map(f => {
-    const n = M.dentro(S(), f.id).reduce((t, q) => t + M.cose(S(), q).length, 0), es = M.cose(S(), f.id).slice(0, 3).map(o => o.nome).join(', ');
-    return el('button', { type: 'button', onclick: () => scegli(f.id) }, el('b', {}, f.nome), el('span', {}, es || 'vuoto'), n > 0 && el('i', {}, String(n)));
-  }));
+/** Il mobile aperto, visto di fronte: ogni scomparto e' un tasto. b = struttura (salvata o in bozza); fn(scomparto, colonna, riga). */
+function fronte(id, b, fn, { scelto, bozza } = {}) {
+  const p = S().posti[id], radice = M.catena(S(), id)[0], piu = b.col.length > 1;
+  const casella = (x, [breve, intero], c, i) => {
+    const tutte = x.id && S().posti[x.id] ? M.coseIn(S(), x.id) : [], es = tutte.slice(0, 3).map(o => o.nome).join(', ');
+    return el('button', { type: 'button', className: `pz ${x.t}${scelto === x ? ' scelto' : ''}`, style: x.t === 's' || x.t === 'g' ? '' : `flex-grow:${x.alt}`, 'aria-label': intero + (tutte.length ? `, ${quante(tutte.length)}` : ''), 'aria-pressed': bozza ? String(scelto === x) : null, onclick: () => fn(x, c, i) },
+      el('b', {}, breve), !piu && !bozza && el('span', {}, es || 'vuoto'), tutte.length > 0 && el('i', {}, String(tutte.length)));
+  };
+  const righe = Math.max(1, ...b.col.map(c => c.reduce((t, x) => t + Math.max(1, x.alt), 0))), h = Math.min(430, Math.max(righe * 46, p.in ? 0 : 300 * Math.min(1.4, (p.h || 90) / (p.w || 90))));
+  return el('div', { className: `mobilone ${tipo(radice.tipo).tinta}` }, b.sopra && casella(b.sopra, ['Sopra', 'Sopra']),
+    b.col.length > 0 && el('div', { className: 'cassa', style: `min-height:${Math.round(h)}px` }, b.col.map((c, k) => el('div', { className: 'colonna' }, c.map((x, i) => casella(x, I.nomi(b, k, i), k, i))))), b.sotto && casella(b.sotto, ['Sotto', 'Sotto']));
+}
+/** Disegnino di un modello, per sceglierlo con un tocco. */
+function miniInterno(b) {
+  const W = 20 + b.col.length * 20, H = 52, X = 3, l = b.col.length ? (W - 6) / b.col.length : 0, y0 = b.sopra ? 10 : 3, y1 = H - (b.sotto ? 10 : 3); let o = b.sopra ? `<path class="ss" d="M${X + 3} 5h${W - 12}"/>` : ''; if (b.sotto) o += `<path class="ss" d="M${X + 3} ${H - 4}h${W - 12}"/>`;
+  o += `<rect class="cc" x="${X}" y="${y0}" width="${W - 6}" height="${y1 - y0}" rx="2"/>`;
+  b.col.forEach((c, k) => { const tot = c.reduce((t, x) => t + x.alt, 0); let y = y0; c.forEach((x, i) => { const h = (y1 - y0) * x.alt / tot, x0 = X + k * l, cx = x0 + l / 2; if (x.t === 'c' || x.t === 'v') o += `<rect class="ff" x="${x0 + 1.5}" y="${y + 1.2}" width="${l - 3}" height="${h - 2.4}" rx="1"/><path class="ll" d="${x.t === 'c' ? `M${cx - 3} ${y + h / 2}h6` : `M${x0 + l - 5} ${y + h / 2 - 3}v6`}"/>`; if (x.t === 'a') o += `<path class="ll" d="M${x0 + 2} ${y + 4}h${l - 4}M${cx - 3} ${y + 4}v${h * .55}M${cx + 2} ${y + 4}v${h * .45}"/>`; if (i) o += `<path class="ll" d="M${x0} ${y}h${l}"/>`; y += h; }); if (k) o += `<path class="ll" d="M${X + k * l} ${y0}v${y1 - y0}"/>`; });
+  const s = el('span', { className: 'mini', 'aria-hidden': 'true' }); s.innerHTML = `<svg class="interno" viewBox="0 0 ${W} ${H}" style="width:${W * 1.1}px">${o}</svg>`; return s;
+}
+const aParole = b => { const n = {}; for (const x of b.col.flat()) n[x.t] = (n[x.t] || 0) + 1; const P = { r: ['ripiano', 'ripiani'], c: ['cassetto', 'cassetti'], a: ['appendiabiti', 'appendiabiti'], v: ['sportello', 'sportelli'] }; return [...'arcv'].filter(t => n[t]).map(t => `${n[t]} ${P[t][n[t] > 1 ? 1 : 0]}`).concat(b.sopra ? 'sopra' : [], b.sotto ? 'sotto' : []).join(', '); };
+/** Modelli pronti: un tocco e il mobile ha i suoi scomparti. poi() dopo la scelta. */
+function scegliModello(id, poi) {
+  const p = S().posti[id];
+  return el('div', { className: 'modelli' }, I.modelli(p).map(t => { const b = I.daModello(t); return el('button', { type: 'button', onclick: () => { const r = I.salvaInterno(S(), id, b, () => M.nuovoId('p')); poi?.(); fai(r.modifiche, r.sciolte ? daPrec(r.sciolte) : `«${p.nome}»: ${aParole(b)}`); } }, miniInterno(b), aParole(b)); }),
+    el('button', { type: 'button', onclick: () => apriEditor(id) }, ico('penna'), 'Lo disegno io'),
+    !p.in && el('button', { type: 'button', onclick: () => { poi?.(); fai({ [`posti/${id}/intero`]: true }, `«${p.nome}» non è diviso`); } }, ico('meno'), 'Non è diviso'));
+}
+const daPrec = n => `Fatto. ${n === 1 ? '1 cosa è' : n + ' cose sono'} da precisare: lo scomparto di prima non c’è più`;
+function apriEditor(id) { const b = structuredClone(I.interno(S(), id)) || I.daModello(I.modelli(S().posti[id])[0]); document.body.classList.add('alto'); vai({ t: 'interno', id, b, sel: b.col[0]?.[0] || b.sopra || b.sotto }); }
+/** Editor dell'interno: si lavora su una bozza, che si salva tutta insieme. */
+function pInterno() {
+  const v = A.vista, { b, id } = v, p = S().posti[id], k = b.col.findIndex(c => c.includes(v.sel)), i = k < 0 ? -1 : b.col[k].indexOf(v.sel), x = v.sel;
+  const fa = f => () => { f(); disegna(); }, pulito = o => ({ t: o.t, alt: o.alt });
+  const togli = () => { if (k < 0) { if (b.sopra === x) b.sopra = null; else b.sotto = null; v.sel = b.col[0]?.[0] || b.sopra || b.sotto; return; } b.col[k].splice(i, 1); if (!b.col[k].length) b.col.splice(k, 1); v.sel = b.col[k]?.[Math.max(0, i - 1)] || b.col.at(-1)?.[0] || b.sopra || b.sotto || null; };
+  const salva = () => { const r = I.salvaInterno(S(), id, b, () => M.nuovoId('p')); torna(); if (Object.keys(r.modifiche).length) fai(r.modifiche, r.sciolte ? daPrec(r.sciolte) : `Interno di «${p.nome}» salvato`); };
+  return [
+    el('div', { className: 'fissa' }, testata(`Dentro ${p.nome}`, 'Tocca uno scomparto per cambiarlo', bot('Salva', salva, { c: 'primo', i: 'fatto' }))),
+    el('div', { className: 'modelli piccoli' }, I.modelli(p).map(t => { const n = I.daModello(t); return el('button', { type: 'button', 'aria-label': aParole(n), title: aParole(n), onclick: fa(() => { v.b = I.riusa(b, n); v.sel = v.b.col[0]?.[0] || v.b.sopra || v.b.sotto; }) }, miniInterno(n)); })),
+    fronte(id, b, o => { v.sel = o; disegna(); }, { scelto: x, bozza: true }),
+    x && k >= 0 && el('section', {}, el('h3', {}, I.nomi(b, k, i)[1]),
+      el('div', { className: 'azioni scelta' }, [...'rcav'].map(t => bot(I.PEZZI[t].nome, fa(() => { x.t = t; x.alt = I.PEZZI[t].alt; if (!x.mio) x.nome = null; }), { c: x.t === t ? 'attivo' : '', 'aria-pressed': String(x.t === t) }))),
+      el('div', { className: 'azioni' }, bot('Aggiungi sotto', fa(() => { const n = pulito(x); b.col[k].splice(i + 1, 0, n); v.sel = n; }), { i: 'piu' }), bot('Più alto', fa(() => { x.alt = Math.min(6, x.alt * 1.3); })), bot('Più basso', fa(() => { x.alt = Math.max(.5, x.alt / 1.3); })), i > 0 && bot('Su', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i - 1, 0, x); })), i < b.col[k].length - 1 && bot('Giù', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i + 1, 0, x); })), bot('Togli', fa(togli), { i: 'cestino' }))),
+    x && k < 0 && el('div', { className: 'azioni' }, bot(`Togli «${x.t === 's' ? 'Sopra' : 'Sotto'}»`, fa(togli), { i: 'cestino' })),
+    el('section', {}, el('h3', {}, 'Tutto il mobile'), el('div', { className: 'azioni' },
+      b.col.length < 8 && bot('Aggiungi una colonna', fa(() => { const c = b.col[k < 0 ? b.col.length - 1 : k]?.map(pulito) || [{ t: 'r', alt: 1 }]; b.col.splice(k < 0 ? b.col.length : k + 1, 0, c); v.sel = c[0]; }), { i: 'piu' }),
+      b.col.length > 1 && k >= 0 && bot('Togli la colonna', fa(() => { b.col.splice(k, 1); v.sel = b.col[Math.max(0, k - 1)][0]; }), { i: 'cestino' }),
+      !b.sopra && bot('Ci metto cose sopra', fa(() => { b.sopra = { t: 's' }; }), { i: 'piu' }), !b.sotto && bot('Ci metto cose sotto', fa(() => { b.sotto = { t: 'g' }; }), { i: 'piu' }))),
+    x && el('label', {}, 'Nome dello scomparto, se vuoi dargliene uno tuo', el('input', { id: 'nome-pz', value: x.mio ? x.nome || '' : '', placeholder: k >= 0 ? I.nomi(b, k, i)[1] : x.t === 's' ? 'Sopra' : 'Sotto', maxLength: 60, autocomplete: 'off', onchange: e => { const n = e.target.value.trim(); x.nome = n || null; x.mio = !!n; disegna(); } }))];
+}
+/** Un mobile dopo l'altro: com'e' fatto? */
+function pDescrivi() {
+  const v = A.vista, tutti = I.daDescrivere(S()).filter(p => !v.saltati.includes(p.id)), ord = M.pianiOrdinati(S()).map(p => p.id);
+  tutti.sort((a, b) => ord.indexOf(a.piano) - ord.indexOf(b.piano) || (M.stanzaDi(S(), a)?.nome || '').localeCompare(M.stanzaDi(S(), b)?.nome || '')); const p = tutti.find(q => q.id === v.id) || tutti[0];
+  if (!p) return [testata('Finito', 'Ora ogni mobile ha i suoi scomparti'), bot('Torna alla casa', aCasa, { c: 'primo largo', i: 'fatto' })];
+  const avanti = () => { v.id = null; };
+  if (v.id !== p.id) { v.id = p.id; queueMicrotask(() => { if (A.vista === v) { seguiPiano(); ridisegnaMappa(); } }); }
+  return [testata(p.nome, `${M.percorso(S(), p.id).slice(0, -1).join(' › ')}. ${tutti.length === 1 ? 'È l’ultimo' : `Ne mancano ${tutti.length}`}`, bot('Salta', () => { v.saltati.push(p.id); avanti(); disegna(); }, { c: 'piano' })), el('h3', {}, 'Com’è fatto dentro?'), scegliModello(p.id, avanti)];
 }
 function foto(via, id, chiave) {
   const box = el('div', { className: 'foto' });
@@ -184,27 +237,26 @@ async function riduci(file) {
 }
 
 function pPosto() {
-  const id = A.vista.id, p = S().posti[id], parti = M.figli(S(), id), cose = M.cose(S(), id), radice = M.catena(S(), id)[0];
+  const id = A.vista.id, p = S().posti[id], b = I.interno(S(), id), scat = I.scatole(S(), id), cose = M.cose(S(), id), radice = M.catena(S(), id)[0];
   return [
     testata(p.nome, M.percorso(S(), id).slice(0, -1).join(' › '), bot('', () => prendiFoto('posti', id), { i: 'foto', c: 'icona', 'aria-label': 'Fotografa il contenuto' })),
     p.foto && foto('posti', id, p.foto),
-    parti.length > 0 && fronte(id, parti, f => vai({ t: 'posto', id: f })),
-    campoNuova(`Aggiungi in ${p.nome.toLowerCase()}`, nome => { aggiungi(nome, id); }),
-    cose.length > 0 ? lista(cose, { via: false }) : !parti.length && el('p', { className: 'guida' }, 'Qui non hai ancora segnato niente.'),
+    b ? fronte(id, b, x => vai({ t: 'posto', id: x.id })) : !p.in && !p.intero && el('section', {}, el('h3', {}, 'Com’è fatto dentro?'), scegliModello(id)),
+    campoNuova(`Aggiungi in ${p.nome.toLowerCase()}`, nome => { if (!b) return aggiungi(nome, id); const o = aggiungi(nome, null); scegliPosto([o], `Dove metti «${nome}»?`, true, null, id); }),
+    scat.length > 0 && el('section', {}, el('h3', {}, 'Scatole'), el('ul', { className: 'lista' }, scat.map(f => el('li', {}, el('button', { type: 'button', className: 'cosa', onclick: () => vai({ t: 'posto', id: f.id }) }, el('b', {}, f.nome), el('small', {}, M.coseIn(S(), f.id).slice(0, 4).map(o => o.nome).join(', ') || 'vuota')))))),
+    cose.length > 0 ? (b && !p.in ? el('section', {}, el('h3', {}, 'Da precisare'), el('ul', { className: 'lista' }, cose.map(o => el('li', {}, rigaPrecisa(o))))) : lista(cose, { via: false })) : !b && !scat.length && (p.in || p.intero) && el('p', { className: 'guida' }, 'Qui non hai ancora segnato niente.'),
     el('div', { className: 'azioni' },
-      bot(parti.length ? 'Aggiungi una parte' : p.in ? 'Aggiungi una scatola' : 'Dividi in parti', () => dividi(id), { i: 'piu' }),
-      bot('Rinomina', async () => { const r = await chiedi('Rinomina', { campi: [{ k: 'n', nome: 'Nome', v: p.nome, serve: true }] }); if (r) fai({ [`posti/${id}/nome`]: r.n }); }, { i: 'penna' }),
-      p.in && bot('Sposta', () => scegliPosto(null, `Dove sposti «${p.nome}»?`, false, n => { if (n && M.dentro(S(), id).includes(n)) return avviso('Non può stare dentro se stesso.', { errore: true }); fai({ [`posti/${id}/in`]: n, [`posti/${id}/ordine`]: M.figli(S(), n).length + 1 }, `«${p.nome}» spostato con tutto il contenuto`); }), { i: 'sposta' }),
-      p.in && bot('Elimina', () => { const su = p.in, n = M.dentro(S(), id).reduce((t, q) => t + M.cose(S(), q).length, 0); A.vista = { t: 'posto', id: su }; fai(M.eliminaPosto(S(), id), n ? `Eliminato. ${quante(n)} da sistemare` : `«${p.nome}» eliminato`); }, { i: 'cestino' }),
+      (b || p.intero || p.in) && bot(b ? 'Cambia l’interno' : 'Dividi all’interno', () => apriEditor(id), { i: 'penna' }),
+      bot('Aggiungi una scatola', () => nuovaScatola(id), { i: 'piu' }),
+      bot('Rinomina', async () => { const r = await chiedi('Rinomina', { campi: [{ k: 'n', nome: 'Nome', v: p.nome, serve: true }] }); if (r) fai({ [`posti/${id}/nome`]: r.n, ...(p.auto ? { [`posti/${id}/auto`]: null } : {}) }); }, { i: 'penna' }),
+      p.in && !I.eParte(p) && bot('Sposta', () => scegliPosto(null, `Dove sposti «${p.nome}»?`, false, n => { if (n && M.dentro(S(), id).includes(n)) return avviso('Non può stare dentro se stesso.', { errore: true }); fai({ [`posti/${id}/in`]: n, [`posti/${id}/ordine`]: M.figli(S(), n).length + 1 }, `«${p.nome}» spostato con tutto il contenuto`); }), { i: 'sposta' }),
+      p.in && !I.eParte(p) && bot('Elimina', () => { const su = p.in, n = M.dentro(S(), id).reduce((t, q) => t + M.cose(S(), q).length, 0); A.vista = { t: 'posto', id: su }; fai(M.eliminaPosto(S(), id), n ? `Eliminato. ${quante(n)} da sistemare` : `«${p.nome}» eliminato`); }, { i: 'cestino' }),
       !p.in && bot('Sposta sulla pianta', () => { A.modifica = true; A.scelto = { t: 'posto', id: radice.id }; disegna(); }, { i: 'sposta' })),
   ];
 }
-async function dividi(id) {
-  const p = S().posti[id], gia = M.figli(S(), id).length, t = tipo(p.tipo);
-  const r = await chiedi(gia || p.in ? 'Aggiungi una parte' : 'Dividi in parti', { testo: 'Cassetti, ripiani, scatole: quello che ti aiuta a dire «è lì».', ok: 'Aggiungi', campi: [{ k: 'n', nome: 'Come si chiama', v: p.in ? 'Scatola' : t.parti, serve: true }, { k: 'q', nome: 'Quante', v: gia || p.in ? 1 : t.n }] });
-  if (!r) return; const q = Math.max(1, Math.min(20, parseInt(r.q) || 1)), m = {}, uguali = M.figli(S(), id).filter(f => f.nome.startsWith(r.n + ' ')).length;
-  for (let i = 1; i <= q; i++) m[`posti/${M.nuovoId('p')}`] = { nome: q > 1 || uguali ? `${r.n} ${uguali + i}` : r.n, tipo: M.piatto(r.n), in: id, ordine: gia + i };
-  fai(m);
+async function nuovaScatola(id) {
+  const n = I.scatole(S(), id).length, r = await chiedi('Aggiungi una scatola', { testo: 'Scatole, cestini, valigette: se poi la sposti, il contenuto la segue.', ok: 'Aggiungi', campi: [{ k: 'n', nome: 'Come si chiama', v: 'Scatola' + (n ? ' ' + (n + 1) : ''), serve: true }] });
+  if (r) fai({ [`posti/${M.nuovoId('p')}`]: { nome: r.n, tipo: 'scatola', in: id, ordine: 1000 + n } });
 }
 
 function pCosa() {
@@ -226,20 +278,22 @@ function pCosa() {
 }
 
 // ---------- scelta del posto ----------
-function scegliPosto(ids, titolo, nuova, fn) {
+function scegliPosto(ids, titolo, nuova, fn, dentro = null) {
   const ok = posto => {
     A.vista = A.prima.pop() || { t: 'casa' };
     if (fn) fn(posto); else { const m = {}; for (const i of ids) Object.assign(m, M.sposta(S(), i, posto)); Object.assign(m, M.svuotati(S(), ids)); fai(m, posto ? 'In ' + M.percorso(S(), posto, { piano: false }).slice(-2).join(' › ') : null); }
     if (A.vista.t === 'casa') mappa.adatta(true); else seguiPiano(); disegna();
   };
-  vai({ t: 'scegli', titolo, ok, nuova, q: '', dentro: null });
+  vai({ t: 'scegli', titolo, ok, nuova, q: '', dentro });
 }
 function pScegli() {
-  const v = A.vista, d = v.dentro && S().posti[v.dentro] ? v.dentro : null, parti = d ? M.figli(S(), d) : [];
+  const v = A.vista, d = v.dentro && S().posti[v.dentro] ? v.dentro : null, b = d && I.interno(S(), d), scat = d ? I.scatole(S(), d) : [], m = d && S().posti[d];
+  const entra = f => { if (M.figli(S(), f).length) { v.dentro = f; disegna(); } else v.ok(f); }, chiede = d && !b && !m.in && !m.intero;
   const trovati = v.q ? M.cerca(S(), v.q).posti.slice(0, 30) : [], recenti = [...new Set(Object.values(S().oggetti || {}).filter(o => o.posto && S().posti?.[o.posto] && !M.eSparito(S(), o.posto)).sort((a, b) => (b.agg || 0) - (a.agg || 0)).map(o => o.posto))].slice(0, 5).map(id => ({ id, ...S().posti[id] }));
   return [
     testata(v.titolo, d ? null : 'Tocca un mobile sulla pianta, oppure cercalo qui'),
-    d ? el('div', { className: 'dentro' }, parti.length > 0 && fronte(d, parti, f => (M.figli(S(), f).length ? (v.dentro = f, disegna()) : v.ok(f))), bot(parti.length ? `In ${S().posti[d].nome}, senza dire quale` : `Metti in ${S().posti[d].nome}`, () => v.ok(d), { c: parti.length ? 'largo' : 'primo largo' }), bot('Un altro mobile', () => { v.dentro = null; disegna(); }, { c: 'piano largo' }))
+    d ? el('div', { className: 'dentro' }, b && fronte(d, b, x => entra(x.id)), chiede && el('section', {}, el('h3', {}, `Com’è fatto ${m.nome}?`), el('p', { className: 'guida' }, 'Te lo chiedo una volta sola, poi scegli lo scomparto.'), scegliModello(d)),
+      scat.map(f => bot(f.nome, () => entra(f.id), { c: 'largo', i: 'avanti' })), !b && !chiede && bot(`Metti in ${m.nome}`, () => v.ok(d), { c: 'primo largo' }), bot('Un altro mobile', () => { v.dentro = null; disegna(); }, { c: 'piano largo' }))
       : [el('input', { id: 'filtro', className: 'filtro', placeholder: 'Scaffale, secondo cassetto…', 'aria-label': 'Cerca un mobile', value: v.q, autocomplete: 'off', oninput: e => { v.q = e.target.value; disegna(); } }),
         v.q ? el('ul', { className: 'lista' }, trovati.map(rigaPosto)) : recenti.length > 0 && el('section', {}, el('h3', {}, 'Usati da poco'), el('ul', { className: 'lista' }, recenti.map(rigaPosto))),
         v.nuova && bot('Decido dopo', torna, { c: 'piano largo' })],
@@ -324,6 +378,11 @@ function avvisaSpariti(ids, modifiche) {
     el('div', { className: 'righe-bot' }, bot('Più tardi', () => d.close(), { c: 'piano' }), bot('Riposiziona', () => { d.close(); A.modifica = false; A.testo = $('#cerca').value = ''; A.prima = []; A.vista = { t: 'casa' }; vai({ t: 'sparito', id: l[0].id }); }, { c: 'primo' })));
   $('#avviso').hidden = true; document.body.append(d); d.addEventListener('close', () => d.remove()); d.showModal(); d.querySelector('.primo').focus(); return true;
 }
+function pPrecisa() {
+  const l = I.daPrecisare(S()); if (!l.length) return [testata('Tutto preciso', 'Ogni cosa ha il suo scomparto'), bot('Torna alla casa', aCasa, { c: 'primo largo', i: 'fatto' })];
+  return [testata('Da precisare', 'In quale cassetto o ripiano stanno?'), el('ul', { className: 'lista' }, l.map(o => el('li', {}, rigaPrecisa(o))))];
+}
+const rigaPrecisa = o => el('button', { type: 'button', className: 'cosa', onclick: () => scegliPosto([o.id], `Dov’è «${o.nome}»?`, false, null, o.posto) }, el('b', {}, o.nome), el('small', { className: 'prestato' }, `In ${S().posti[o.posto].nome}, scegli dove`));
 function pSparito() {
   const id = A.vista.id, p = S().posti[id], tutte = M.coseIn(S(), id), via = M.percorso(S(), id).slice(0, -1).join(' › ');
   return [testata(p.nome, via && `Era in ${via}`),

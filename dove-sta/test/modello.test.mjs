@@ -48,3 +48,22 @@ test('aggiornare da Pianta: contenuto, mobili spariti, scelte fatte qui', async 
   M.applica(prima, { ...M.sposta(prima, 'k', 'X_c'), ...M.svuotati(prima, ['k']) }); assert.ok(prima.posti.X_a); M.applica(prima, { ...M.sposta(prima, 'h', 'X_c'), ...M.sposta(prima, 'j', 'X_c'), ...M.svuotati(prima, ['h', 'j']) }); assert.deepEqual(Object.keys(prima.posti), ['X_c']);
   assert.throws(() => converti({}));
 });
+test('interno: modelli, nomi, riuso e cose sciolte', async () => {
+  const I = await import('../js/interno.js'), { TIPI } = await import('../js/tipi.js'); let n = 0; const id = () => 'q' + ++n;
+  for (const k of Object.keys(TIPI)) for (const w of [50, 100, 300]) for (const m of I.modelli({ tipo: k, w })) { const b = I.daModello(m); assert.ok(b.col.length || b.sopra || b.sotto, m); for (const x of b.col.flat()) assert.ok('rcav'.includes(x.t), m); }
+  assert.equal(I.daModello(I.modelli({ tipo: 'armadio', w: 200, ante: 6 })[0]).col.length, 3);
+  const s = { posti: { A: { nome: 'Armadio', tipo: 'armadio', x: 1, w: 100 } }, oggetti: {} }; assert.equal(I.daDescrivere(s).length, 1);
+  M.applica(s, I.salvaInterno(s, 'A', I.daModello('^ r a | c c'), id).modifiche); assert.equal(I.daDescrivere(s).length, 0);
+  assert.deepEqual(M.figli(s, 'A').map(p => p.nome), ['Sopra', 'Ripiano a sinistra', 'Appeso a sinistra', 'Cassetto 1 a destra', 'Cassetto 2 a destra']);
+  const c2 = M.figli(s, 'A')[4].id, rip = M.figli(s, 'A')[1].id;
+  M.applica(s, { 'oggetti/x': { nome: 'x', posto: c2 }, 'oggetti/y': { nome: 'y', posto: rip }, 'posti/SC': { nome: 'Scatola', tipo: 'scatola', in: rip }, 'oggetti/z': { nome: 'z', posto: 'SC' } });
+  assert.deepEqual(I.salvaInterno(s, 'A', I.interno(s, 'A'), id).modifiche, {}); // salvare senza cambiare non scrive niente
+  // tre cassetti in una colonna: i due che c'erano restano con quello che contengono; via ripiano e appendiabiti
+  const r = I.salvaInterno(s, 'A', I.riusa(I.interno(s, 'A'), I.daModello('c c c')), id), inv = structuredClone(s); M.applica(s, r.modifiche);
+  assert.equal(s.oggetti.x.posto, c2); assert.equal(s.posti[c2].nome, 'Cassetto 2'); assert.equal(s.oggetti.y.posto, 'A'); assert.equal(s.posti.SC.in, 'A'); assert.equal(s.oggetti.z.posto, 'SC'); assert.equal(r.sciolte, 1);
+  assert.deepEqual(I.daPrecisare(s).map(o => o.nome), ['y']); assert.deepEqual(I.scatole(s, 'A').map(p => p.id), ['SC']);
+  const a = structuredClone(inv), back = M.applica(a, r.modifiche); M.applica(a, back); assert.deepEqual(a, inv);
+  // parti create con la prima versione
+  const v = { posti: { B: { nome: 'B', tipo: 'credenza', x: 1 }, b1: { nome: 'Anta 1', tipo: 'anta', in: 'B', ordine: 1 }, b2: { nome: 'Anta 2', tipo: 'anta', in: 'B', ordine: 2 } } };
+  assert.equal(I.interno(v, 'B').col.length, 2); M.applica(v, I.salvaInterno(v, 'B', I.interno(v, 'B'), id).modifiche); assert.equal(v.posti.b1.nome, 'Sportello a sinistra');
+});

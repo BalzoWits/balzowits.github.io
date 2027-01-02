@@ -37,7 +37,9 @@ export function converti(doc) {
     const base = { x: r1(it.x), y: r1(it.y), w: r1(it.w), d: r1(it.d), rot: Math.round(it.rot || 0) };
     const t = DA_PIANTA[it.kind];
     if (t) { conta[t] = (conta[t] || 0) + 1; mobili.push({ chiave: it.id, tipo: t, nome: it.name || tipo(t).nome + (conta[t] > 1 ? ' ' + conta[t] : ''), ...base }); }
-    else if (SFONDO[it.kind]) arredi.push({ t: SFONDO[it.kind], ...base });
+    if (t && it.h) mobili.at(-1).h = r1(it.h);
+    if (t && it.doors) mobili.at(-1).ante = it.doors;
+    if (!t && SFONDO[it.kind]) arredi.push({ t: SFONDO[it.kind], ...base });
   }
   arredi.sort((a, b) => (b.t === 'tappeto') - (a.t === 'tappeto'));
   return { disegno: { stanze, muri, aperture, arredi }, mobili };
@@ -68,6 +70,7 @@ export function modifichePiano(stato, idPiano, doc, { nome, ordine, origine }, o
     const id = `${idPiano}_${chiave}`, p0 = [mob.x, mob.y, mob.w, mob.d, mob.rot].join(), gia = stato.posti?.[id]; nuovi.add(id);
     if (gia) {
       if (gia.p0 !== p0) { for (const k of ['x', 'y', 'w', 'd', 'rot']) m[`posti/${id}/${k}`] = mob[k]; m[`posti/${id}/p0`] = p0; }
+      for (const k of ['h', 'ante']) if (mob[k] && gia[k] !== mob[k]) m[`posti/${id}/${k}`] = mob[k];
       if (gia.sparito) m[`posti/${id}/sparito`] = null;
     } else if (!vecchio?.tolti?.[id]) m[`posti/${id}`] = { ...mob, piano: idPiano, pianta: true, p0 };
   }

@@ -2,6 +2,7 @@
 import * as G from './geom.js';
 import { modifichePiano } from './pianta.js';
 import { applica, sposta } from './modello.js';
+import { daModello, salvaInterno } from './interno.js';
 
 const P = (x, y) => ({ x, y });
 function piano(muri, aperture, stanze, mobili) {
@@ -43,29 +44,29 @@ const primo = () => piano(
     ['rip', 'libreria', 964, 610, 260, 44, 90, 'Scaffale ripostiglio'], ['bau', 'scatola', 760, 705, 90, 60, 180, 'Baule']]);
 
 const TIPO = { T_ban: 'banco', T_sca: 'scaffale', P_rip: 'scaffale', P_arc: 'archivio', P_bau: 'scatola' };
-const PARTI = {
-  T_ban: ['Cassetto', 2], T_sca: ['Ripiano', 4], T_cas: ['Cassetto', 5], T_cre: ['Cassetto', 2], T_tv: ['Anta', 3], T_bas: ['Cassetto', 3], T_lbo: ['Cassetto', 2], T_lib: ['Ripiano', 5],
-  P_scr: ['Cassetto', 3], P_arc: ['Cassetto', 3], P_li2: ['Ripiano', 5], P_arm: ['Ripiano', 4], P_co1: ['Cassetto', 2], P_rip: ['Ripiano', 4],
+const INTERNI = {
+  T_ban: '^ c | c', T_sca: 'r r r r', T_cas: 'c c c c c', T_cre: 'c v | c v', T_tv: 'v | v | v', T_bas: 'c c c', T_lbo: 'c c', T_lib: 'r r r r r', T_pen: 'r r', T_frg: 'r r r c c', T_lav: 'v',
+  P_scr: '^ c c c', P_arc: 'c c c', P_li2: 'r r r | r r r', P_arm: 'r a r | r a c c | r r r r r', P_co1: '^ c c', P_rip: 'r r r r', P_lb2: 'c | c',
 };
 // nome, posto (posto.parte), etichette, quantita', note
 const COSE = [
   ['Trapano avvitatore', 'T_sca.2', 'bosch, attrezzi', 1, 'Batterie nel carrello, terzo cassetto'], ['Batterie trapano', 'T_cas.3', 'attrezzi', 2], ['Punte da muro', 'T_cas.2', 'trapano, attrezzi', 1], ['Chiavi a brugola', 'T_cas.1', 'esagonali, attrezzi'],
-  ['Cacciaviti', 'T_cas.1', 'attrezzi'], ['Pinza a pappagallo', 'T_cas.2', 'idraulica, attrezzi'], ['Livella', 'T_ban', 'bolla, attrezzi'], ['Metro', 'T_ban.1', 'misura, attrezzi'], ['Tasselli assortiti', 'T_ban.2', 'viti, fischer'], ['Seghetto alternativo', 'T_sca.2', 'attrezzi'], ['Nastro isolante', 'T_ban.1', 'elettricista', 3], ['Pittura bianca', 'T_sca.4', 'vernice, muro'],
+  ['Cacciaviti', 'T_cas.1', 'attrezzi'], ['Pinza a pappagallo', 'T_cas.2', 'idraulica, attrezzi'], ['Livella', 'T_ban.1', 'bolla, attrezzi'], ['Metro', 'T_ban.2', 'misura, attrezzi'], ['Tasselli assortiti', 'T_ban.3', 'viti, fischer'], ['Seghetto alternativo', 'T_sca.2', 'attrezzi'], ['Nastro isolante', 'T_ban.2', 'elettricista', 3], ['Pittura bianca', 'T_sca.4', 'vernice, muro'],
   ['Passaporto', 'P_arc.1', 'documenti, viaggio'], ['Rogito della casa', 'P_arc.2', 'documenti, atto, notaio'], ['Garanzie elettrodomestici', 'P_arc.3', 'documenti, scontrini'], ['Libretto caldaia', 'P_arc.3', 'documenti, manutenzione'], ['Dichiarazioni dei redditi', 'P_arc.2', 'documenti, 730, tasse'], ['Referti medici', 'P_arc.1', 'documenti, salute'],
-  ['Hard disk esterno', 'P_scr.2', 'backup, usb'], ['Cavi USB', 'P_scr.3', 'caricatore, cavo', 6], ['Spillatrice', 'P_scr.1', 'cancelleria'],
-  ['Chiavi di scorta', 'T_cre.1', 'auto, casa'], ['Torcia', 'T_cre.2', 'pila, luce'], ['Pile AA', 'T_cre.2', 'batterie', 12], ['Telecomando vecchio', 'T_tv.1', 'tv'], ['Apribottiglie', 'T_bas.1', 'cavatappi'], ['Termometro', 'T_lbo.1', 'salute, febbre'],
-  ['Valigia grande', 'P_rip.1', 'viaggio'], ['Luci di Natale', 'P_bau', 'addobbi'], ['Ferro da stiro', 'P_rip.3', 'casa'], ['Tenda da campeggio', 'P_rip.1', 'viaggio'], ['Orologio', 'P_co1.1', ''],
+  ['Hard disk esterno', 'P_scr.3', 'backup, usb'], ['Cavi USB', 'P_scr.4', 'caricatore, cavo', 6], ['Spillatrice', 'P_scr.2', 'cancelleria'],
+  ['Chiavi di scorta', 'T_cre.1', 'auto, casa'], ['Torcia', 'T_cre.3', 'pila, luce'], ['Pile AA', 'T_cre.3', 'batterie', 12], ['Telecomando vecchio', 'T_tv.1', 'tv'], ['Apribottiglie', 'T_bas.1', 'cavatappi'], ['Termometro', 'T_lbo.1', 'salute, febbre'],
+  ['Valigia grande', 'P_rip.1', 'viaggio'], ['Luci di Natale', 'P_bau', 'addobbi'], ['Ferro da stiro', 'P_rip.3', 'casa'], ['Tenda da campeggio', 'P_rip.1', 'viaggio'], ['Cappotto invernale', 'P_arm.2', 'giacca, vestiti'], ['Lenzuola matrimoniali', 'P_arm.9', 'biancheria', 2], ['Cinture', 'P_arm.7', 'vestiti', 3], ['Orologio', 'P_co1.2', ''],
 ];
 export function casaDiEsempio() {
   const s = { info: { nome: 'Casa di esempio' } };
   applica(s, modifichePiano(s, 'T', terra(), { nome: 'Piano terra', ordine: 0, origine: null }).modifiche);
   applica(s, modifichePiano(s, 'P', primo(), { nome: 'Primo piano', ordine: 1, origine: null }).modifiche);
   for (const [id, t] of Object.entries(TIPO)) s.posti[id].tipo = t;
-  for (const [id, [n, q]] of Object.entries(PARTI)) for (let i = 1; i <= q; i++) s.posti[`${id}-${i}`] = { nome: `${n} ${i}`, tipo: n.toLowerCase(), in: id, ordine: i };
+  for (const [id, t] of Object.entries(INTERNI)) { let i = 0; applica(s, salvaInterno(s, id, daModello(t), () => `${id}-${++i}`).modifiche); }
   s.oggetti = {};
   const ora = Date.now();
   COSE.forEach(([nome, posto, tag, qta, note], i) => { s.oggetti['e' + i] = { nome, posto: posto.replace('.', '-'), tag: tag || null, qta: qta || 1, note: note || null, agg: ora - i * 7.3e6 }; });
-  applica(s, { 'oggetti/e9/prestito': { a: 'Marco', quando: ora - 12 * 864e5 }, 'oggetti/e0/posto': 'T_ban', 'oggetti/ex': { nome: 'Scontrino del monitor', tag: 'documenti, garanzia', qta: 1, agg: ora - 9e6 } });
+  applica(s, { 'oggetti/e9/prestito': { a: 'Marco', quando: ora - 12 * 864e5 }, 'oggetti/e0/posto': 'T_ban-1', 'oggetti/ex': { nome: 'Scontrino del monitor', tag: 'documenti, garanzia', qta: 1, agg: ora - 9e6 } });
   applica(s, sposta(s, 'e0', 'T_sca-2', ora - 864e5));
   s.oggetti.e0.agg = ora;
   return s;

@@ -1,7 +1,7 @@
 // Funzioni pure sui dati della casa: modifiche, percorso di un posto, ricerca. Nessun accesso a pagina o rete.
 //
 // stato = { info: { nome }, piani: { id: { nome, ordine, disegno, origine } },
-//   posti:   { id: { nome, tipo, piano, x, y, w, d, rot, pianta, p0, sparito } | { nome, tipo, in: <posto>, ordine } },
+//   posti:   { id: { nome, tipo, piano, x, y, w, d, rot, pianta, p0, sparito } | { nome, in: <posto>, ordine, t, col, alt, auto } },  (scomparti: vedi interno.js)
 //   oggetti: { id: { nome, posto, qta, tag, note, foto, prestito: { a, quando }, storia: { <ora>: <percorso> }, agg } } }
 // Le modifiche sono mappe "percorso/con/barre" -> valore (null = elimina), come gli update di Firebase.
 import { pointInPoly } from './geom.js';
