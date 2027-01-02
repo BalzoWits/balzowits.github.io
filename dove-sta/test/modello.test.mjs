@@ -63,6 +63,7 @@ test('interno: modelli, nomi, riuso e cose sciolte', async () => {
   assert.equal(s.oggetti.x.posto, c2); assert.equal(s.posti[c2].nome, 'Cassetto 2'); assert.equal(s.oggetti.y.posto, 'A'); assert.equal(s.posti.SC.in, 'A'); assert.equal(s.oggetti.z.posto, 'SC'); assert.equal(r.sciolte, 1);
   assert.deepEqual(I.daPrecisare(s).map(o => o.nome), ['y']); assert.deepEqual(I.scatole(s, 'A').map(p => p.id), ['SC']);
   const a = structuredClone(inv), back = M.applica(a, r.modifiche); M.applica(a, back); assert.deepEqual(a, inv);
+  { const w = structuredClone(inv), q = I.interno(w, 'A'); q.col[1].lar = 1.537; q.col[1][0].alt = .4; M.applica(w, I.salvaInterno(w, 'A', q, id).modifiche); const z = I.interno(w, 'A'); assert.deepEqual([z.col[0].lar, z.col[1].lar, z.col[1][0].alt], [1, 1.54, .4]); assert.deepEqual(I.salvaInterno(w, 'A', z, id).modifiche, {}); }
   // parti create con la prima versione
   const v = { posti: { B: { nome: 'B', tipo: 'credenza', x: 1 }, b1: { nome: 'Anta 1', tipo: 'anta', in: 'B', ordine: 1 }, b2: { nome: 'Anta 2', tipo: 'anta', in: 'B', ordine: 2 } } };
   assert.equal(I.interno(v, 'B').col.length, 2); M.applica(v, I.salvaInterno(v, 'B', I.interno(v, 'B'), id).modifiche); assert.equal(v.posti.b1.nome, 'Sportello a sinistra');

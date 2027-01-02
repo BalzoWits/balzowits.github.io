@@ -94,7 +94,7 @@ function ridisegnaMappa() {
   mappa.mostra(S(), A.piano, { conta: M.conteggi(S()), scelto, evidenza: evid, modifica: A.modifica });
 }
 function disegna() {
-  if (!A.arch) return;
+  if (!A.arch || A.tira) return; // mentre si tira una maniglia niente ridisegni
   const piani = M.pianiOrdinati(S());
   if (!S().piani?.[A.piano]) A.piano = piani[0]?.id || null;
   const v = A.vista; if ((['posto', 'interno'].includes(v.t) && !S().posti?.[v.id]) || (v.t === 'cosa' && !S().oggetti?.[v.id])) A.vista = { t: 'casa' };
@@ -163,7 +163,29 @@ function fronte(id, b, fn, { scelto, bozza } = {}) {
   };
   const righe = Math.max(1, ...b.col.map(c => c.reduce((t, x) => t + Math.max(1, x.alt), 0))), h = Math.min(430, Math.max(righe * 46, p.in ? 0 : 300 * Math.min(1.4, (p.h || 90) / (p.w || 90))));
   return el('div', { className: `mobilone ${tipo(radice.tipo).tinta}` }, b.sopra && casella(b.sopra, ['Sopra', 'Sopra']),
-    b.col.length > 0 && el('div', { className: 'cassa', style: `min-height:${Math.round(h)}px` }, b.col.map((c, k) => el('div', { className: 'colonna' }, c.map((x, i) => casella(x, I.nomi(b, k, i), k, i))))), b.sotto && casella(b.sotto, ['Sotto', 'Sotto']));
+    b.col.length > 0 && el('div', { className: 'cassa', style: `min-height:${Math.round(h)}px` }, b.col.map((c, k) => [bozza && k > 0 && maniglia(false, b.col[k - 1], c, q => q.lar || 1, (q, n) => { q.lar = n; }, p.w && (q => Math.round(p.w * (q.lar || 1) / b.col.reduce((t, z) => t + (z.lar || 1), 0)))),
+      el('div', { className: 'colonna', style: `flex-grow:${c.lar || 1}` }, c.map((x, i) => [bozza && i > 0 && maniglia(true, c[i - 1], x, q => q.alt, (q, n) => { q.alt = n; }, p.h && (q => Math.round(p.h * q.alt / c.reduce((t, z) => t + z.alt, 0)))), casella(x, I.nomi(b, k, i), k, i)]))])), b.sotto && casella(b.sotto, ['Sotto', 'Sotto']));
+}
+/**
+ * Maniglia fra due scomparti (riga) o due colonne: si trascina, o si usa con le frecce della tastiera. Mentre si tira cambiano solo
+ * le proporzioni dei due vicini; i bordi si allineano a quelli delle altre colonne e a meta'. fine() ridisegna.
+ */
+function maniglia(riga, a, b, leggi, scrivi, cm) {
+  const e = el('div', { className: 'tira ' + (riga ? 'su-giu' : 'lati'), role: 'separator', tabIndex: 0, 'aria-orientation': riga ? 'horizontal' : 'vertical', 'aria-label': riga ? 'Trascina per cambiare le altezze' : 'Trascina per cambiare le larghezze' });
+  e.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${riga ? 'M12 4v16M8 8l4-4 4 4M8 16l4 4 4-4' : 'M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4'}"/></svg>`;
+  const lato = x => { const r = x.getBoundingClientRect(); return riga ? [r.top, r.height] : [r.left, r.width]; };
+  const metti = (px, tot) => { const s = leggi(a) + leggi(b), k = px / tot; scrivi(a, s * k); scrivi(b, s * (1 - k)); for (const [x, n] of [[a, e.previousElementSibling], [b, e.nextElementSibling]]) n.style.flexGrow = leggi(x); };
+  let g = null;
+  e.onpointerdown = ev => {
+    if (ev.button) return; ev.preventDefault(); e.setPointerCapture(ev.pointerId); const [p0, h0] = lato(e.previousElementSibling), [, h1] = lato(e.nextElementSibling), tot = h0 + h1;
+    const altri = riga ? [...e.closest('.cassa').querySelectorAll('.tira.su-giu')].filter(x => x.parentNode !== e.parentNode).map(x => lato(x)[0] - p0 - 2) : [];
+    g = { da: riga ? ev.clientY : ev.clientX, h0, tot, min: Math.min(riga ? 44 : 52, tot * .3), ferme: [tot / 2, ...altri] }; A.tira = true; e.classList.add('presa'); dice();
+  };
+  const dice = () => { const m = cm && [a, b].map(cm); e.dataset.cm = m ? (riga ? `${m[0]} / ${m[1]} cm` : `${m[0]} | ${m[1]} cm`) : ''; };
+  e.onpointermove = ev => { if (!g) return; let px = g.h0 + (riga ? ev.clientY : ev.clientX) - g.da; const f = g.ferme.find(q => Math.abs(q - px) < 6); if (f != null) px = f; metti(Math.max(g.min, Math.min(g.tot - g.min, px)), g.tot); dice(); };
+  e.onpointerup = e.onpointercancel = () => { if (!g) return; g = null; A.tira = false; disegna(); };
+  e.onkeydown = ev => { const v = { ArrowUp: -8, ArrowLeft: -8, ArrowDown: 8, ArrowRight: 8 }[ev.key]; if (!v) return; ev.preventDefault(); const h0 = lato(e.previousElementSibling)[1], tot = h0 + lato(e.nextElementSibling)[1], min = Math.min(riga ? 44 : 52, tot * .3); metti(Math.max(min, Math.min(tot - min, h0 + v)), tot); };
+  return e;
 }
 /** Disegnino di un modello, per sceglierlo con un tocco. */
 function miniInterno(b) {
@@ -189,15 +211,16 @@ function pInterno() {
   const togli = () => { if (k < 0) { if (b.sopra === x) b.sopra = null; else b.sotto = null; v.sel = b.col[0]?.[0] || b.sopra || b.sotto; return; } b.col[k].splice(i, 1); if (!b.col[k].length) b.col.splice(k, 1); v.sel = b.col[k]?.[Math.max(0, i - 1)] || b.col.at(-1)?.[0] || b.sopra || b.sotto || null; };
   const salva = () => { const r = I.salvaInterno(S(), id, b, () => M.nuovoId('p')); torna(); if (Object.keys(r.modifiche).length) fai(r.modifiche, r.sciolte ? daPrec(r.sciolte) : `Interno di «${p.nome}» salvato`); };
   return [
-    el('div', { className: 'fissa' }, testata(`Dentro ${p.nome}`, 'Tocca uno scomparto per cambiarlo', bot('Salva', salva, { c: 'primo', i: 'fatto' }))),
+    el('div', { className: 'fissa' }, testata(`Dentro ${p.nome}`, 'Tira le freccette per le misure', bot('Salva', salva, { c: 'primo', i: 'fatto' }))),
     el('div', { className: 'modelli piccoli' }, I.modelli(p).map(t => { const n = I.daModello(t); return el('button', { type: 'button', 'aria-label': aParole(n), title: aParole(n), onclick: fa(() => { v.b = I.riusa(b, n); v.sel = v.b.col[0]?.[0] || v.b.sopra || v.b.sotto; }) }, miniInterno(n)); })),
     fronte(id, b, o => { v.sel = o; disegna(); }, { scelto: x, bozza: true }),
     x && k >= 0 && el('section', {}, el('h3', {}, I.nomi(b, k, i)[1]),
       el('div', { className: 'azioni scelta' }, [...'rcav'].map(t => bot(I.PEZZI[t].nome, fa(() => { x.t = t; x.alt = I.PEZZI[t].alt; if (!x.mio) x.nome = null; }), { c: x.t === t ? 'attivo' : '', 'aria-pressed': String(x.t === t) }))),
-      el('div', { className: 'azioni' }, bot('Aggiungi sotto', fa(() => { const n = pulito(x); b.col[k].splice(i + 1, 0, n); v.sel = n; }), { i: 'piu' }), bot('Più alto', fa(() => { x.alt = Math.min(6, x.alt * 1.3); })), bot('Più basso', fa(() => { x.alt = Math.max(.5, x.alt / 1.3); })), i > 0 && bot('Su', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i - 1, 0, x); })), i < b.col[k].length - 1 && bot('Giù', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i + 1, 0, x); })), bot('Togli', fa(togli), { i: 'cestino' }))),
+      el('div', { className: 'azioni' }, bot('Aggiungi sotto', fa(() => { const n = pulito(x); b.col[k].splice(i + 1, 0, n); v.sel = n; }), { i: 'piu' }), b.col[k].length > 1 && bot('Altezze uguali', fa(() => { for (const y of b.col[k]) y.alt = 1; })), i > 0 && bot('Su', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i - 1, 0, x); })), i < b.col[k].length - 1 && bot('Giù', fa(() => { b.col[k].splice(i, 1); b.col[k].splice(i + 1, 0, x); })), bot('Togli', fa(togli), { i: 'cestino' }))),
     x && k < 0 && el('div', { className: 'azioni' }, bot(`Togli «${x.t === 's' ? 'Sopra' : 'Sotto'}»`, fa(togli), { i: 'cestino' })),
     el('section', {}, el('h3', {}, 'Tutto il mobile'), el('div', { className: 'azioni' },
-      b.col.length < 8 && bot('Aggiungi una colonna', fa(() => { const c = b.col[k < 0 ? b.col.length - 1 : k]?.map(pulito) || [{ t: 'r', alt: 1 }]; b.col.splice(k < 0 ? b.col.length : k + 1, 0, c); v.sel = c[0]; }), { i: 'piu' }),
+      b.col.length < 8 && bot('Aggiungi una colonna', fa(() => { const c = b.col[k < 0 ? b.col.length - 1 : k]?.map(pulito) || [{ t: 'r', alt: 1 }]; c.lar = b.col[k < 0 ? b.col.length - 1 : k]?.lar || 1; b.col.splice(k < 0 ? b.col.length : k + 1, 0, c); v.sel = c[0]; }), { i: 'piu' }),
+      b.col.length > 1 && bot('Larghezze uguali', fa(() => { for (const c of b.col) c.lar = 1; })),
       b.col.length > 1 && k >= 0 && bot('Togli la colonna', fa(() => { b.col.splice(k, 1); v.sel = b.col[Math.max(0, k - 1)][0]; }), { i: 'cestino' }),
       !b.sopra && bot('Ci metto cose sopra', fa(() => { b.sopra = { t: 's' }; }), { i: 'piu' }), !b.sotto && bot('Ci metto cose sotto', fa(() => { b.sotto = { t: 'g' }; }), { i: 'piu' }))),
     x && el('label', {}, 'Nome dello scomparto, se vuoi dargliene uno tuo', el('input', { id: 'nome-pz', value: x.mio ? x.nome || '' : '', placeholder: k >= 0 ? I.nomi(b, k, i)[1] : x.t === 's' ? 'Sopra' : 'Sotto', maxLength: 60, autocomplete: 'off', onchange: e => { const n = e.target.value.trim(); x.nome = n || null; x.mio = !!n; disegna(); } }))];

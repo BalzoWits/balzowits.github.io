@@ -1,6 +1,7 @@
 // Com'e' fatto dentro un mobile: colonne affiancate, ognuna con scomparti dall'alto in basso. Funzioni pure.
 //
-// Ogni scomparto e' un posto con { in, t, col, ordine, alt, auto, nome }: t = r ripiano, c cassetto, a appendiabiti, v sportello;
+// Ogni scomparto e' un posto con { in, t, col, lar, ordine, alt, auto, nome }, alt e lar = altezza e larghezza della colonna in proporzione;
+// t = r ripiano, c cassetto, a appendiabiti, v sportello;
 // s = sopra il mobile, g = sotto. "auto" dice che il nome lo decide la posizione; se l'utente lo cambia resta il suo.
 // Le scatole (posti senza t) non fanno parte della struttura. Vale anche dentro uno scomparto: uno sportello puo' avere ripiani.
 import { figli, coseIn, dentro } from './modello.js';
@@ -60,7 +61,7 @@ export function interno(stato, id) {
   parti.forEach((p, i) => {
     const t = tipoDi(p), c = { id: p.id, t, alt: p.alt || PEZZI[t].alt, nome: p.nome, mio: !(p.auto || (!p.t && /^(ripiano|cassetto|cassettone|anta) \d+$/i.test(p.nome))) };
     if (t === 's') b.sopra = c; else if (t === 'g') b.sotto = c;
-    else { const k = p.col ?? (!p.t && t === 'v' ? i : 0); if (!col.has(k)) col.set(k, []); col.get(k).push(c); }
+    else { const k = p.col ?? (!p.t && t === 'v' ? i : 0); if (!col.has(k)) col.set(k, Object.assign([], { lar: p.lar || 1 })); col.get(k).push(c); }
   });
   b.col = [...col].sort((x, y) => x[0] - y[0]).map(x => x[1]); return b;
 }
@@ -82,12 +83,12 @@ export function riusa(vecchia, nuova) {
 /** Modifiche per salvare la struttura. Le cose in uno scomparto tolto restano nel mobile, da precisare. */
 export function salvaInterno(stato, id, b, nuovoId) {
   const m = {}, tenuti = new Set(), finale = {}; let sciolte = 0, ordine = 0;
-  const metti = (x, nome, col) => {
-    const d = { nome, t: x.t, col, alt: Math.round(x.alt * 100) / 100 || 1, ordine: ++ordine, auto: !x.mio || null }, k = x.id || nuovoId(); tenuti.add(k);
-    if (!x.id) { if (!d.auto) delete d.auto; m[`posti/${k}`] = { ...d, in: id }; } else for (const [c, v] of Object.entries(d)) if ((stato.posti[k]?.[c] ?? null) !== v) m[`posti/${k}/${c}`] = v;
+  const metti = (x, nome, col, lar = 1) => {
+    const d = { nome, t: x.t, col, alt: Math.round(x.alt * 100) / 100 || 1, ordine: ++ordine, auto: !x.mio || null, lar: Math.round(lar * 100) === 100 ? null : Math.round(lar * 100) / 100 }, k = x.id || nuovoId(); tenuti.add(k);
+    if (!x.id) { for (const c of ['auto', 'lar']) if (d[c] === null) delete d[c]; m[`posti/${k}`] = { ...d, in: id }; } else for (const [c, v] of Object.entries(d)) if ((stato.posti[k]?.[c] ?? null) !== v) m[`posti/${k}/${c}`] = v;
   };
   if (b.sopra) metti({ alt: 1, ...b.sopra }, b.sopra.mio ? b.sopra.nome : 'Sopra', -1);
-  b.col.forEach((c, k) => c.forEach((x, i) => metti(x, nomi(b, k, i)[1], k)));
+  b.col.forEach((c, k) => c.forEach((x, i) => metti(x, nomi(b, k, i)[1], k, c.lar)));
   if (b.sotto) metti({ alt: 1, ...b.sotto }, b.sotto.mio ? b.sotto.nome : 'Sotto', 99);
   for (const p of figli(stato, id)) {
     if (!eParte(p) || tenuti.has(p.id)) continue;
